@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
-import { Download, UploadCloud } from "lucide-react";
+import FileUp from "kubai-icons-react/duotone/icons/file-up";
+import FileDown from "kubai-icons-react/duotone/icons/file-down";
 import { ErrorCode, useDropzone } from "react-dropzone";
 import { api, countries, type Imported, type Metrics } from "./data";
 import { Modal } from "./ui";
@@ -115,7 +116,7 @@ export function ImportPanel({
           data-dragging={isDragActive}
           aria-describedby={error ? errorId : undefined}
         >
-          <UploadCloud size={26} aria-hidden />
+          <FileUp size={28} trigger="none" />
           <strong>
             {isDragActive
               ? "松开以预览文件"
@@ -131,7 +132,7 @@ export function ImportPanel({
           <span>季度 YYYY-Q1</span>
           <span>年度 YYYY</span>
           <a className="link" href="/api/export?template=true">
-            <Download size={15} /> 下载模板
+            <FileDown size={18} trigger="none" /> 下载模板
           </a>
         </div>
         <p id={errorId} role="alert" className="warn">

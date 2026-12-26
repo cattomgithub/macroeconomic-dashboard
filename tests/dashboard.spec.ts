@@ -159,3 +159,134 @@ test("320 像素宽度下的页面重排和可访问性", async ({ page }) => {
     expect.soft(overflow, name).toBeLessThanOrEqual(0);
   }
 });
+
+test("强制颜色下可以跳过导航，首个操作保留键盘焦点框", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.keyboard.press("Tab");
+  const skip = page.getByRole("link", { name: "跳到主要内容" });
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport();
+  await page.keyboard.press("Enter");
+  const main = page.getByRole("main");
+  await expect(main).toBeFocused();
+  await page.keyboard.press("Tab");
+  const firstControl = main.locator(":focus-visible");
+  await expect(firstControl).toBeInViewport();
+  await expect(firstControl).not.toHaveCSS("outline-style", "none");
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("combobox", { name: "搜索指标" })).toBeFocused();
+  await expect(page.locator(".command-head")).toHaveCSS(
+    "outline-style",
+    "solid",
+  );
+});
+
+test("减少透明度和动态效果时，导航与搜索弹窗不依赖背景模糊", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "通过 Chromium CDP 模拟减少透明度");
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setEmulatedMedia", {
+    features: [
+      { name: "prefers-reduced-transparency", value: "reduce" },
+      { name: "prefers-reduced-motion", value: "reduce" },
+    ],
+  });
+  const search = page.getByRole("button", { name: "搜索指标" });
+  await expect(search).toHaveCSS("transition-duration", "0s");
+  await search.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "搜索指标" });
+  await expect(dialog.getByRole("combobox")).toBeFocused();
+  const blurred = await page.evaluate(() => {
+    const surfaces = document.querySelectorAll(
+      "header, header *, dialog, dialog *",
+    );
+    return [...surfaces]
+      .filter((el) =>
+        [null, "::before", "::after", "::backdrop"].some(
+          (part) => getComputedStyle(el, part).backdropFilter !== "none",
+        ),
+      )
+      .map((el) => el.tagName);
+  });
+  expect(blurred).toEqual([]);
+});
+
+test("320 像素下增大文字间距，放大图表和数据表均在弹窗内重排", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  // Apply 1.4.12 text spacing and check 1.4.10 reflow outside the table itself.
+  await page.addStyleTag({
+    content: `
+      * {
+        line-height: 1.5 !important;
+        letter-spacing: .12em !important;
+        word-spacing: .16em !important;
+      }
+      p { margin-block-end: 2em !important; }
+    `,
+  });
+  await page.getByRole("button", { name: "放大图表" }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "关闭" })).toBeInViewport();
+  const overflow = () =>
+    dialog.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  await dialog.getByRole("button", { name: "切换到数据表" }).press("Enter");
+  await expect(dialog.getByRole("table")).toBeVisible();
+  expect(await overflow()).toBeLessThanOrEqual(0);
+});
+
+test("动效开启时导航使用折射，指针移开后刷新菜单仍靠近按钮", async ({
+  page,
+  browserName,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  if (browserName === "chromium") {
+    await expect(page.getByRole("navigation")).toHaveCSS(
+      "backdrop-filter",
+      /url\(/,
+    );
+  }
+  const trigger = page.getByRole("button", { name: "按地区刷新" });
+  await trigger.click();
+  const picker = page.getByRole("dialog", { name: "按地区刷新" });
+  await expect(picker).toBeVisible();
+  await page.mouse.move(1, 1);
+  await page.evaluate(() =>
+    Promise.allSettled(document.getAnimations().map((a) => a.finished)),
+  );
+  const button = (await trigger.boundingBox())!;
+  const menu = (await picker.boundingBox())!;
+  expect(Math.abs(button.x + button.width - menu.x - menu.width)).toBeLessThan(
+    3,
+  );
+  expect(menu.y).toBeGreaterThanOrEqual(button.y + button.height);
+});
+
+test("放大文字到 200% 时政策利率完整显示，不撑宽总览", async ({ page }) => {
+  const original = await page.evaluate(() =>
+    parseFloat(getComputedStyle(document.documentElement).fontSize),
+  );
+  await page.addStyleTag({
+    content: `html { font-size: ${original * 2}px !important; }`,
+  });
+  const rates = page.getByRole("region", { name: "政策利率" });
+  for (const width of [1024, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => document.fonts.ready);
+    await expect(rates.getByRole("button", { name: /美国/ })).toBeVisible();
+    const fits = await rates.locator("strong").evaluateAll((values) =>
+      values.every((node) => {
+        const box = node.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth;
+      }),
+    );
+    expect(fits).toBe(true);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+});

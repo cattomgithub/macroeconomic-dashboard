@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { Download, ExternalLink, Upload } from "lucide-react";
+import Download from "kubai-icons-react/duotone/icons/download";
+import ExternalLink from "kubai-icons-react/line/icons/external-link";
+import Upload from "kubai-icons-react/duotone/icons/upload";
 import { Chart } from "./chart";
 import { Change, Flag, Modal, Years } from "./ui";
 import {
@@ -117,7 +119,7 @@ export function Indicator({
               target="_blank"
               rel="noreferrer"
             >
-              {m.source} <ExternalLink size={13} />
+              {m.source} <ExternalLink size={14} trigger="none" />
             </a>
           ) : (
             m.source
@@ -157,12 +159,12 @@ export function Indicator({
         ))}
         {m.mode !== "derived" && (
           <button className="ml-auto link" onClick={showImport}>
-            <Upload size={14} /> 导入
+            <Upload size={18} trigger="none" /> 导入
           </button>
         )}
         {v && (
           <a className="link" href={download(series, year)}>
-            <Download size={14} /> 导出
+            <Download size={18} trigger="none" /> 导出
           </a>
         )}
       </div>

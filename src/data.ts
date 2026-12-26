@@ -1,7 +1,7 @@
-import us from "flag-icons/flags/1x1/us.svg";
-import eu from "flag-icons/flags/1x1/eu.svg";
-import jp from "flag-icons/flags/1x1/jp.svg";
-import cn from "flag-icons/flags/1x1/cn.svg";
+import us from "flag-icons/flags/4x3/us.svg";
+import eu from "flag-icons/flags/4x3/eu.svg";
+import jp from "flag-icons/flags/4x3/jp.svg";
+import cn from "flag-icons/flags/4x3/cn.svg";
 
 export const regions = ["US", "EA", "JP", "CN"];
 export const countries: Record<

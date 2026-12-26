@@ -8,31 +8,37 @@ dialog {
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  box-shadow: 0 25px 90px #04132e47;
+  color: var(--text);
+  border-radius: 22px;
 }
 dialog.wide {
   width: min(1200px, 95vw);
 }
 dialog::backdrop {
-  background: #06153473;
-  backdrop-filter: blur(3px);
+  background: #06132961;
+  backdrop-filter: blur(6px) saturate(80%);
 }
 body:has(dialog[open]) {
   overflow: hidden;
 }
 .modal {
-  padding: 26px;
+  padding: 28px;
 }
 .modal .close {
   position: absolute;
   z-index: 1;
   right: 16px;
   top: 16px;
-  color: var(--muted);
+  background-color: var(--tint);
+  box-shadow:
+    inset 0 1px var(--rim),
+    0 1px 5px var(--lift);
+  color: var(--sub);
 }
 .modal .detail-title {
   font-size: 1.48rem;
-  margin-top: 10px;
+  margin-top: 12px;
+  margin-inline-end: 24px;
 }
 .modal .note {
   margin: 8px 0 18px;
@@ -46,13 +52,14 @@ dialog:not(.wide) .chart {
   height: min(58vh, 540px);
 }
 .wide .panel-header {
-  margin-right: 38px;
+  margin-right: 42px;
+  flex-wrap: wrap;
 }
 .stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-  margin: 16px 0 22px;
+  margin: 16px 0 20px;
   padding-block: 16px;
   border-block: 1px solid var(--border);
 }
@@ -63,7 +70,7 @@ dialog:not(.wide) .chart {
 }
 .stats strong,
 .stats .delta {
-  font-size: 1.32rem;
+  font-size: 1.56rem;
   font-weight: 630;
   line-height: 1.6;
   margin-top: 3px;
@@ -82,20 +89,18 @@ dialog:not(.wide) .chart {
   background: var(--control);
   padding: 11px 14px;
   margin: 18px 0;
-  border-radius: 8px;
+  border-radius: 14px;
   overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 3px 14px;
 }
 .provenance dt {
   color: var(--muted);
 }
 .provenance dd {
   min-width: 0;
-}
-.provenance {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: baseline;
-  gap: 3px 14px;
 }
 .historyTabs {
   margin: 18px 0 10px;
@@ -137,9 +142,12 @@ dialog:has([cmdk-root]) {
 }
 .command-head {
   gap: 12px;
-  padding: 18px 54px 18px 22px;
+  padding: 18px 64px 18px 22px;
   border-bottom: 1px solid var(--border);
   color: var(--muted);
+}
+.command-head:focus-within {
+  box-shadow: inset 0 -2px var(--blue);
 }
 [cmdk-input] {
   width: 100%;
@@ -163,7 +171,7 @@ dialog:has([cmdk-root]) {
 [cmdk-item] {
   min-height: 46px;
   gap: 12px;
-  border-radius: 7px;
+  border-radius: 12px;
   padding: 9px 14px;
   cursor: pointer;
 }
@@ -197,8 +205,8 @@ dialog:has([cmdk-root]) {
     padding: 18px 14px;
   }
   .modal .close {
-    top: 10px;
-    right: 8px;
+    top: 9px;
+    right: 10px;
   }
   .modal .detail-title {
     font-size: 1.28rem;
@@ -218,13 +226,20 @@ dialog:has([cmdk-root]) {
     overflow-wrap: anywhere;
   }
   .stats small {
-    font-size: 0.81rem;
+    font-size: 0.84rem;
+    text-wrap: balance;
+  }
+  .wide .panel-header {
+    margin-right: 0;
+  }
+  .wide .chart-heading {
+    margin-right: 38px;
   }
   .historyTabs {
     gap: 7px;
   }
   .command-head {
-    padding: 12px 46px 12px 14px;
+    padding: 12px 48px 12px 14px;
     gap: 8px;
   }
   .command-help,

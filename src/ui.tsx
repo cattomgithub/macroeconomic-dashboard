@@ -14,14 +14,11 @@ import {
   useRole,
 } from "@floating-ui/react";
 import NumberFlow from "@number-flow/react";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  Info,
-  Minus,
-  Search,
-  X,
-} from "lucide-react";
+import ArrowDownRight from "kubai-icons-react/line/icons/arrow-down-right";
+import ArrowUpRight from "kubai-icons-react/line/icons/arrow-up-right";
+import Info from "kubai-icons-react/line/icons/info";
+import Search from "kubai-icons-react/line/icons/search";
+import X from "kubai-icons-react/line/icons/x";
 import { countries, delta, fmt, last, type Metric } from "./data";
 
 export function Flag({ r }: { r: string }) {
@@ -30,8 +27,8 @@ export function Flag({ r }: { r: string }) {
       className="flag"
       src={countries[r].flag}
       alt=""
-      width="28"
-      height="28"
+      width="32"
+      height="24"
     />
   );
 }
@@ -58,7 +55,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className={wide ? "wide" : ""}
+      className={wide ? "surface wide" : "surface"}
       aria-label={title}
       closedby="any"
       onClose={close}
@@ -77,7 +74,7 @@ export function Modal({
           onClick={() => ref.current?.close()}
           aria-label="关闭"
         >
-          <X size={19} />
+          <X size={18} trigger="none" />
         </button>
         {children}
       </div>
@@ -114,11 +111,11 @@ export function InfoTip({ note }: { note: string }) {
         aria-label="指标口径"
         {...getReferenceProps()}
       >
-        <Info size={16} />
+        <Info size={16} variant="fill" trigger="none" />
       </button>
       {open && (
         <span
-          className="tip-note"
+          className="tip-note surface"
           ref={refs.setFloating}
           style={floatingStyles}
           {...getFloatingProps()}
@@ -138,7 +135,7 @@ export function Years({
   change: (y: number) => void;
 }) {
   return (
-    <div className="segments" role="group" aria-label="时间范围">
+    <div className="segments track" role="group" aria-label="时间范围">
       {[1, 3, 5].map((y) => (
         <button key={y} aria-pressed={y === value} onClick={() => change(y)}>
           {y}年
@@ -194,14 +191,12 @@ export function LatestValue({ m, lower }: { m: Metric; lower?: Metric }) {
 export function Change({ m }: { m: Metric }) {
   const d = delta(m);
   if (!d) return <span className="muted">—</span>;
-  const Icon = d.n > 0 ? ArrowUpRight : d.n < 0 ? ArrowDownRight : Minus;
+  if (d.n === 0) return <span className="delta">持平</span>;
+  const Icon = d.n > 0 ? ArrowUpRight : ArrowDownRight;
   const label = "较上次观测 " + d.text + d.unit;
   return (
-    <span
-      className={"delta " + (d.n > 0 ? "plus" : d.n < 0 ? "minus" : "")}
-      title={label}
-    >
-      <Icon size={14} aria-hidden />
+    <span className={"delta " + (d.n > 0 ? "plus" : "minus")} title={label}>
+      <Icon size={14} strokeWidth={2.4} trigger="none" />
       <span className="sr-only">{label}</span>
       <span aria-hidden>{d.text.replace(/^[-+]/, "")}</span>
     </span>
@@ -212,7 +207,7 @@ export function SearchBox({ q, set }: { q: string; set: (v: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="search">
-      <Search size={16} aria-hidden />
+      <Search size={18} trigger="none" />
       <input
         ref={input}
         aria-label="筛选指标"
@@ -229,7 +224,7 @@ export function SearchBox({ q, set }: { q: string; set: (v: string) => void }) {
             input.current?.focus();
           }}
         >
-          <X size={15} />
+          <X size={16} trigger="none" />
         </button>
       )}
     </div>

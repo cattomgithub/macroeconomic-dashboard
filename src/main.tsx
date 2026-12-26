@@ -16,7 +16,12 @@ import { Header, PageHead } from "./Header";
 import { Overview } from "./Overview";
 import { Compare } from "./Compare";
 import { Indicator } from "./Indicator";
-import { SearchPalette } from "./SearchPalette";
+
+const SearchPalette = lazy(() =>
+  import("./SearchPalette").then(({ SearchPalette }) => ({
+    default: SearchPalette,
+  })),
+);
 
 const Management = lazy(() =>
   import("./Management").then(({ Management }) => ({ default: Management })),
@@ -206,7 +211,9 @@ function App() {
         toastOptions={{ closeButtonAriaLabel: "关闭通知" }}
       />
       {modal === "search" ? (
-        <SearchPalette metrics={ms} open={open} close={close} />
+        <Suspense fallback={loading}>
+          <SearchPalette metrics={ms} open={open} close={close} />
+        </Suspense>
       ) : modal === "import" ? (
         <Suspense fallback={loading}>
           <ImportPanel

@@ -1,15 +1,13 @@
 import { useState } from "react";
-import {
-  Activity,
-  ArrowUpRight,
-  ChartPie,
-  ChartSpline,
-  ChevronRight,
-  Landmark,
-  TrendingUp,
-  TriangleAlert,
-  Users,
-} from "lucide-react";
+import Activity from "kubai-icons-react/duotone/icons/activity";
+import ArrowUpRight from "kubai-icons-react/line/icons/arrow-up-right";
+import ChartArea from "kubai-icons-react/duotone/icons/chart-area";
+import ChartColumnIncreasing from "kubai-icons-react/duotone/icons/chart-column-increasing";
+import ChevronRight from "kubai-icons-react/line/icons/chevron-right";
+import Coins from "kubai-icons-react/duotone/icons/coins";
+import Landmark from "kubai-icons-react/duotone/icons/landmark";
+import TriangleAlert from "kubai-icons-react/line/icons/triangle-alert";
+import Users from "kubai-icons-react/duotone/icons/users";
 import { Spark } from "./chart";
 import { Compare } from "./Compare";
 import {
@@ -25,7 +23,14 @@ import {
 } from "./data";
 import { Change, Flag, LatestValue, matches, SearchBox, Value } from "./ui";
 
-const icons = [Activity, TrendingUp, ChartPie, Users, Landmark, ChartSpline];
+const icons = [
+  Activity,
+  ChartColumnIncreasing,
+  Coins,
+  Users,
+  Landmark,
+  ChartArea,
+];
 const mainIds: Record<string, string[]> = {
   US: ["US_gdp", "US_pce", "US_unemp", "US_rate", "US_10y"],
   EA: ["EA_gdp", "EA_cpi", "EA_unemp", "EA_rate", "EA_10y"],
@@ -40,7 +45,7 @@ function Rates({ ms, open, go }: { ms: Metrics; open: Open; go: () => void }) {
       <div className="panel-header">
         <h2>政策利率</h2>
         <button className="link" onClick={go} aria-label="查看对比，政策利率">
-          查看对比 <ArrowUpRight size={16} aria-hidden />
+          查看对比 <ArrowUpRight size={16} trigger="none" />
         </button>
       </div>
       <div className="rate-list">
@@ -80,7 +85,13 @@ function MetricCell({ m, open }: { m: Metric; open: Open }) {
         <b>{m.group === 4 ? m.name.replace(/(\d+) 年期/, "$1Y") : m.name}</b>
         <small>
           {m.error && (
-            <TriangleAlert size={13} className="warn" aria-label="更新失败" />
+            <TriangleAlert
+              size={16}
+              variant="fill"
+              className="warn"
+              title="更新失败"
+              trigger="none"
+            />
           )}
           {v ? period(v[0]) + (v[2] ? " · 手动" : "") : status(m)}
           {prev && <span className="previous">前值 {fmt(m, prev[1])}</span>}
@@ -122,7 +133,7 @@ export function Overview({
       </div>
       <section className="matrix" aria-label="各经济体指标">
         <div className="filters">
-          <div className="tabs" role="group" aria-label="指标类别">
+          <div className="tabs track" role="group" aria-label="指标类别">
             {["核心指标", ...snap.groups].map((name, i) => {
               const Icon = icons[i];
               return (
@@ -134,7 +145,7 @@ export function Overview({
                     setQ("");
                   }}
                 >
-                  <Icon size={16} aria-hidden />
+                  <Icon size={18} trigger="none" />
                   {name}
                 </button>
               );
@@ -145,7 +156,7 @@ export function Overview({
             {q.trim() && `匹配 ${items.length} 项指标`}
           </span>
         </div>
-        <div className="matrix-grid">
+        <div className="matrix-grid" data-core={tab === 0 && !q.trim()}>
           {regions.map((r) => {
             const list =
               tab || q.trim()
@@ -159,7 +170,7 @@ export function Overview({
                     {countries[r].name}
                     <span>{r}</span>
                     <span className="sr-only">数据管理</span>
-                    <ChevronRight size={17} aria-hidden />
+                    <ChevronRight size={16} trigger="none" />
                   </button>
                 </h2>
                 {list.map((m) => (

@@ -1,11 +1,9 @@
 import { useMemo, useState } from "react";
-import {
-  ChartLine,
-  ChevronDown,
-  Download,
-  Maximize2,
-  Table2,
-} from "lucide-react";
+import ChartLine from "kubai-icons-react/line/icons/chart-line";
+import ChevronDown from "kubai-icons-react/line/icons/chevron-down";
+import Download from "kubai-icons-react/duotone/icons/download";
+import Expand from "kubai-icons-react/line/icons/expand";
+import Table from "kubai-icons-react/line/icons/table";
 import { Chart } from "./chart";
 import {
   charts,
@@ -108,6 +106,11 @@ export function Compare({
     [ms, chosen, i],
   );
   const { name, note } = charts[i];
+  const legend = (i < 4 ? regions : [i === 4 ? "US" : "EA"]).map(
+    (r) => chartSeries(ms, i, [r])[0],
+  );
+  const latest = last(legend[0])?.[0];
+  const sharedPeriod = latest && legend.every((m) => last(m)?.[0] === latest);
   const viewLabel = table ? "切换到趋势图" : "切换到数据表";
   function toggle(r: string) {
     setChosen(
@@ -124,7 +127,7 @@ export function Compare({
             <h2 aria-label={name}>
               <label className="select-title">
                 {name}
-                <ChevronDown size={17} aria-hidden />
+                <ChevronDown size={16} trigger="none" />
                 <select
                   aria-label="趋势指标"
                   value={i}
@@ -139,6 +142,7 @@ export function Compare({
               </label>
             </h2>
             <InfoTip note={note} />
+            {sharedPeriod && <small>{period(latest)}</small>}
           </div>
           <div className="chart-actions">
             <Years value={year} change={setYear} />
@@ -148,7 +152,11 @@ export function Compare({
               title={viewLabel}
               onClick={() => setTable(!table)}
             >
-              {table ? <ChartLine size={17} /> : <Table2 size={17} />}
+              {table ? (
+                <ChartLine size={18} trigger="none" />
+              ) : (
+                <Table size={18} trigger="none" />
+              )}
             </button>
             {(full || expanded) && (
               <a
@@ -157,7 +165,7 @@ export function Compare({
                 aria-label="导出图表数据"
                 title="导出图表数据"
               >
-                <Download size={17} />
+                <Download size={18} trigger="none" />
               </a>
             )}
             {!expanded && (
@@ -168,7 +176,7 @@ export function Compare({
                 aria-haspopup="dialog"
                 onClick={() => setZoom(true)}
               >
-                <Maximize2 size={16} />
+                <Expand size={18} trigger="none" />
               </button>
             )}
           </div>
@@ -178,14 +186,13 @@ export function Compare({
           role="group"
           aria-label="显示经济体"
           data-metric={charts[i].key}
+          data-common-period={!!sharedPeriod}
         >
-          {(i < 4 ? regions : [i === 4 ? "US" : "EA"]).map((r) => {
-            const m = chartSeries(ms, i, [r])[0];
+          {legend.map((m) => {
+            const r = m.region;
             const lower = m.id === "US_rate" ? ms.US_low : undefined;
-            const label =
-              (lower ? countries.US.rate : m.name) +
-              " · " +
-              period(last(m)?.[0]);
+            const metricName = lower ? countries.US.rate : m.name;
+            const date = period(last(m)?.[0]);
             const selected = i >= 4 || chosen.includes(r);
             const locked = i >= 4 || (chosen.length === 1 && selected);
             return (
@@ -193,7 +200,7 @@ export function Compare({
                 key={r}
                 aria-pressed={selected}
                 aria-disabled={locked}
-                title={label}
+                title={metricName + " · " + date}
                 onClick={() => !locked && toggle(r)}
               >
                 <i
@@ -201,9 +208,12 @@ export function Compare({
                   className={countries[r].symbol}
                   style={{ backgroundColor: `var(--${r})` }}
                 />
-                {countries[r].name}
+                <span>{countries[r].name}</span>
+                <small className={sharedPeriod ? "sr-only" : undefined}>
+                  {date}
+                </small>
                 <strong>
-                  <span className="sr-only">{label}</span>
+                  <span className="sr-only">{metricName}</span>
                   <LatestValue m={m} lower={lower} />
                 </strong>
               </button>

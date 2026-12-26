@@ -1,5 +1,5 @@
 import { Command } from "cmdk";
-import { Search } from "lucide-react";
+import Search from "kubai-icons-react/line/icons/search";
 import {
   countries,
   fmt,
@@ -30,7 +30,7 @@ export function SearchPalette({
         }
       >
         <div className="command-head">
-          <Search size={20} aria-hidden />
+          <Search size={20} trigger="none" />
           <Command.Input
             data-autofocus
             placeholder="输入经济体、指标名称或代码"

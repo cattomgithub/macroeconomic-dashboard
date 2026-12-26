@@ -22,6 +22,8 @@
   <img src="docs/overview.png" alt="MacroScope 全球总览，展示四个经济体的通胀走势、政策利率与核心指标" width="100%">
 </picture>
 
+[浅色总览](docs/overview.png) · [深色总览](docs/overview-dark.png) · [手机布局](docs/overview-mobile.png)
+
 ## 快速开始
 
 准备 [Python 3.10+](https://www.python.org/downloads/)（含 `pip` 和 `venv`）。
@@ -67,7 +69,7 @@ Windows 可将最后一行换成 `py -3 start.py`，或双击 `start.bat`。macO
 | 日本 | 内阁府、日本银行、[e-Stat](https://www.e-stat.go.jp/)、OECD、[BIS](https://data.bis.org/topics/CBPOL)、财务省、JILPT、日本劳工连合 | — |
 | 中国 | [国家统计局](https://www.stats.gov.cn/sj/zxfb/)、[东方财富](https://data.eastmoney.com/cjsj/)转发的统计局、LPR 与国债数据 | 财新（历史）与 RatingDog 的制造业、服务业 PMI、16–24 岁青年失业率（剔除在校生）、DR001、DR007 |
 
-**更新时间与统计期不同。** 页面顶部显示最近一次成功获取或录入的时间。各机构发布进度不同，比较前请核对各项统计期。刷新通常会复查最近约一年的修订，指标详情保留本地记录的旧值。
+**更新时间与统计期不同。** 页面顶部显示最近一次成功获取或录入的时间。趋势图中各经济体的最新统计期相同时，日期放在图表标题旁。统计期不同时，图例会分别标出日期。刷新通常会复查最近约一年的修订，指标详情保留本地记录的旧值。
 
 <details>
 <summary><strong>如何读图、核对单位与统计范围</strong></summary>
@@ -136,6 +138,14 @@ Windows 的 Python 路径为 `.venv\Scripts\python.exe`。已有 `/usr/bin/chrom
 | `GET /api/job` | 查询刷新进度及错误 |
 
 </details>
+
+### 界面设计
+
+按照 [Duoasa 的原帖](https://x.com/double_asa/status/2136793813272162596) 和 [Liquid Glass Design Spec](https://github.com/Duoasa/Liquid-Glass-Design-Spec) 的分层思路，图表和数据平铺，导航、操作按钮与弹窗使用玻璃质感。页首的点阵地球取自 [Natural Earth](https://www.naturalearthdata.com/) 陆地轮廓，由 [world-atlas](https://github.com/topojson/world-atlas) 数据生成本地 SVG。
+
+- 导航通过 [@librecosta/liquid-glass](https://github.com/librecosta/liquid-glass) 在支持的 Chromium 浏览器中折射背景，其他浏览器使用 CSS 模糊或着色底。选中态通过 CSS 锚点定位，缺少支持时直接高亮当前按钮。
+- 使用 [Kubai Icons](https://icons.kubai.design/) 的双色图标区分导航和指标类别，线性图标表示方向、关闭等操作。国旗来自 [flag-icons](https://flagicons.lipis.dev/)。图标和字体随前端打包，离线可用。
+- 页面跟随系统亮暗主题，也可用右上角按钮切换。系统开启减少透明度、增强对比度或强制颜色时会关闭背景折射和模糊。减少动态效果会关闭滑动、缩放和数字过渡。
 
 ### 参与开发
 

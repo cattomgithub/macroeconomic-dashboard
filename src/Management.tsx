@@ -7,13 +7,11 @@ import {
   getSortedRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  Download,
-  FileDown,
-} from "lucide-react";
+import ArrowDown from "kubai-icons-react/line/icons/arrow-down";
+import ArrowUp from "kubai-icons-react/line/icons/arrow-up";
+import ArrowUpDown from "kubai-icons-react/line/icons/arrow-up-down";
+import Download from "kubai-icons-react/duotone/icons/download";
+import FileDown from "kubai-icons-react/duotone/icons/file-down";
 import {
   clock,
   countries,
@@ -213,11 +211,11 @@ export function Management({
         </span>
         <div className="management-exports">
           <a href="/api/export?template=true" className="link">
-            <FileDown size={16} /> CSV 模板
+            <FileDown size={18} trigger="none" /> CSV 模板
           </a>
           {rows.length > 0 && (
             <a className="link" href={download(rows.map((r) => r.original))}>
-              <Download size={16} /> 导出筛选结果
+              <Download size={18} trigger="none" /> 导出筛选结果
             </a>
           )}
         </div>
@@ -274,7 +272,7 @@ export function Management({
                           aria-description="可排序"
                           onClick={column.getToggleSortingHandler()}
                         >
-                          {label} <Icon size={13} aria-hidden />
+                          {label} <Icon size={14} trigger="none" />
                         </button>
                       ) : (
                         label
