@@ -6,12 +6,12 @@ import cn from "flag-icons/flags/1x1/cn.svg";
 export const regions = ["US", "EA", "JP", "CN"];
 export const countries: Record<
   string,
-  { name: string; flag: string; color: string; rate: string }
+  { name: string; flag: string; symbol: string; rate: string }
 > = {
-  US: { name: "美国", flag: us, color: "#5b99ff", rate: "联邦基金目标区间" },
-  EA: { name: "欧元区", flag: eu, color: "#20d7b5", rate: "存款便利利率" },
-  JP: { name: "日本", flag: jp, color: "#f6b74b", rate: "隔夜拆借目标利率" },
-  CN: { name: "中国", flag: cn, color: "#ee779a", rate: "1 年期 LPR" },
+  US: { name: "美国", flag: us, symbol: "circle", rate: "联邦基金目标区间" },
+  EA: { name: "欧元区", flag: eu, symbol: "rect", rate: "存款便利利率" },
+  JP: { name: "日本", flag: jp, symbol: "triangle", rate: "隔夜拆借目标利率" },
+  CN: { name: "中国", flag: cn, symbol: "diamond", rate: "1 年期 LPR" },
 };
 export type Row = [string, number, number];
 export type Metric = {
@@ -19,9 +19,9 @@ export type Metric = {
   name: string;
   group: number;
   region: string;
-  url: string;
+  url: string | null;
   rows: Row[];
-  error: string;
+  error: string | null;
   mode: string;
   freq: string;
   digits: number;
@@ -43,12 +43,15 @@ export type Entry = {
   period: string;
   value: number;
   manual: number;
-  published: string;
-  source: string;
+  published: string | null;
+  source: string | null;
   stamp: string;
 };
 export type Detail = { rows: Entry[]; imports: Entry[]; history: Entry[] };
-export type Imported = Entry & { id: string; action: string };
+export type Imported = Pick<
+  Entry,
+  "period" | "value" | "source" | "published"
+> & { id: string; action: string };
 export const freq: Record<string, string> = {
   D: "日度",
   M: "月度",

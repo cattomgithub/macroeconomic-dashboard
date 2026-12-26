@@ -3,9 +3,22 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0a101c" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        const theme = localStorage.getItem("theme");
+        if (theme === "light" || theme === "dark") {
+          document.querySelector('meta[name="color-scheme"]').content = theme;
+        }
+      } catch {}
+    </script>
+    <meta
+      name="description"
+      content="MacroScope 本地宏观数据看板，用于比较美国、欧元区、日本和中国的增长、通胀、就业、利率与国债市场。"
+    />
+    <link rel="preload" href="/api/dashboard" as="fetch" crossorigin />
     <link rel="icon" href="/favicon.svg" />
-    <title>MacroScope · 全球宏观数据看板</title>
+    <title>全球宏观总览 · MacroScope</title>
   </head>
   <body>
     <div id="root"></div>

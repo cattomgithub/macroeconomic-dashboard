@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react";
+import { memo, useContext, useEffect, useRef, useId } from "react";
+import { ThemeContext } from "./theme";
+import { area, curveLinear, curveStepAfter } from "d3-shape";
 import * as echarts from "echarts/core";
 import { LineChart } from "echarts/charts";
 import {
@@ -16,35 +18,33 @@ echarts.use([
   CanvasRenderer,
 ]);
 
-export function Spark({ m, years = 5 }: { m: Metric; years?: number }) {
+export const Spark = memo(function Spark({
+  m,
+  years = 5,
+}: {
+  m: Metric;
+  years?: number;
+}) {
+  const id = useId();
   const pts = points(m, years);
-  if (!pts.length) return <span />;
+  if (!pts.length) return <span className="spark" aria-hidden />;
   const nums = pts.map((p) => p[1]).filter((v): v is number => v !== null);
   const min = Math.min(...nums),
     diff = Math.max(...nums) - min;
   const left = since(years),
     w = Date.now() - left;
-  let prev = 0,
-    draw = false;
-  const path = pts
-    .map(([t, v]) => {
-      if (v === null) {
-        draw = false;
-        return "";
-      }
-      const x = (((t - left) * 128) / w).toFixed(2),
-        y = diff ? 28 - ((v - min) / diff) * 24 : 16;
-      const s = draw
-        ? m.group === 3
-          ? "H" + x + "V" + y
-          : "L" + x + "," + y
-        : "M" + x + "," + y + "h.3";
-      prev = y;
-      draw = true;
-      return s;
-    })
-    .join(" ");
-  const color = countries[m.region].color;
+  const color = "var(--" + m.region + ")";
+  const x = ([t]: (typeof pts)[number]) => ((t - left) * 128) / w;
+  const y = ([, v]: (typeof pts)[number]) =>
+    diff && v != null ? 28 - ((v - min) / diff) * 24 : 16;
+  const fill = area<(typeof pts)[number]>()
+    .defined(([, v]) => v != null)
+    .x(x)
+    .y0(32)
+    .y1(y)
+    .curve(m.group === 3 ? curveStepAfter : curveLinear);
+  const stroke = fill.lineY1();
+  const latest = pts.at(-1)!;
   return (
     <svg
       className="spark"
@@ -52,8 +52,15 @@ export function Spark({ m, years = 5 }: { m: Metric; years?: number }) {
       preserveAspectRatio="none"
       aria-hidden
     >
+      <defs>
+        <linearGradient id={id} x2="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity=".22" />
+          <stop offset="1" stopColor={color} stopOpacity=".015" />
+        </linearGradient>
+      </defs>
+      <path d={fill(pts) ?? undefined} fill={`url(#${id})`} />
       <path
-        d={path}
+        d={stroke(pts) ?? undefined}
         stroke={color}
         fill="none"
         strokeWidth="1.6"
@@ -61,15 +68,10 @@ export function Spark({ m, years = 5 }: { m: Metric; years?: number }) {
         strokeLinecap="round"
         vectorEffect="non-scaling-stroke"
       />
-      <circle
-        cx={((pts.at(-1)![0] - left) * 128) / w}
-        cy={prev}
-        r="2.1"
-        fill={color}
-      />
+      <circle cx={x(latest)} cy={y(latest)} r="2.1" fill={color} />
     </svg>
   );
-}
+});
 export function Chart({
   series,
   years,
@@ -80,6 +82,7 @@ export function Chart({
   detail?: boolean;
 }) {
   const el = useRef<HTMLDivElement>(null);
+  const theme = useContext(ThemeContext);
   const empty = !series.some((m) => points(m, years).length);
   useEffect(() => {
     if (empty || !el.current) return;
@@ -89,7 +92,7 @@ export function Chart({
       grid = style.getPropertyValue("--grid");
     const unit = series[0]?.unit;
     const lines = series.map((m, i) => {
-      const color = countries[m.region].color;
+      const color = style.getPropertyValue("--" + m.region).trim();
       const pts = points(m, years);
       const mark = m.name.includes("PMI") ? 50 : m.unit === "bp" ? 0 : null;
       return {
@@ -100,14 +103,17 @@ export function Chart({
         type: "line",
         data: pts,
         showSymbol: true,
-        symbol: "circle",
+        symbol: countries[m.region].symbol,
         symbolSize: (_: unknown, p: { dataIndex: number }) => {
           const j = p.dataIndex;
-          return j === pts.length - 1
-            ? 6
-            : (!j || pts[j - 1][1] === null) && pts[j + 1]?.[1] === null
-              ? 4
-              : 0;
+          if (j === pts.length - 1) return 8;
+          if ((!j || pts[j - 1][1] === null) && pts[j + 1]?.[1] === null)
+            return 5;
+          // Repeat the legend's shape along each series; endpoints can overlap.
+          const stride = Math.ceil(pts.length / 4);
+          return series.length > 1 && j % stride === Math.floor(stride / 2)
+            ? 7
+            : 0;
         },
         smooth: m.group === 3 ? false : 0.18,
         smoothMonotone: "x",
@@ -117,17 +123,22 @@ export function Chart({
           color,
           type: m.id === "US_low" ? "dashed" : "solid",
         },
-        itemStyle: { color },
+        itemStyle: {
+          color,
+          borderColor: style.getPropertyValue("--panel"),
+          borderWidth: 1.5,
+        },
         emphasis: { focus: "series" },
         sampling: "lttb",
-        areaStyle: detail
-          ? {
-              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                { offset: 0, color: color + "50" },
-                { offset: 1, color: color + "00" },
-              ]),
-            }
-          : undefined,
+        areaStyle:
+          detail || (m.region === "US" && m.group !== 3)
+            ? {
+                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                  { offset: 0, color: color + (detail ? "42" : "24") },
+                  { offset: 1, color: color + "00" },
+                ]),
+              }
+            : undefined,
         markLine:
           mark === null
             ? undefined
@@ -142,20 +153,26 @@ export function Chart({
         },
       };
     });
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === "Escape") chart.dispatchAction({ type: "hideTip" });
+    }
+    document.addEventListener("keydown", dismiss);
     chart.setOption({
       animation: false,
       useUTC: true,
       grid: {
         top: 13,
         bottom: 28,
-        left: unit === "bp" ? 49 : 42,
-        right: 15,
+        left: detail || unit === "bp" ? 56 : 40,
+        right: 13,
         outerBoundsMode: "none",
       },
       textStyle: { fontFamily: "Inter Variable, sans-serif", color: muted },
       tooltip: {
         trigger: "axis",
         confine: true,
+        enterable: true,
+        hideDelay: 180,
         backgroundColor: style.getPropertyValue("--popup"),
         borderColor: grid,
         textStyle: { color: style.getPropertyValue("--text"), fontSize: 12 },
@@ -203,7 +220,7 @@ export function Chart({
           hideOverlap: true,
           color: muted,
           margin: 13,
-          fontSize: 11,
+          fontSize: 12,
           formatter: (t: number) => {
             const d = new Date(t);
             return (
@@ -219,7 +236,7 @@ export function Chart({
         scale: detail || unit === "bp" || series[0].group === 4,
         splitNumber: 5,
         axisLabel: {
-          fontSize: 11,
+          fontSize: 12,
           margin: 11,
           color: muted,
           formatter: (v: number) =>
@@ -232,10 +249,11 @@ export function Chart({
     const obs = new ResizeObserver(() => chart.resize());
     obs.observe(el.current);
     return () => {
+      document.removeEventListener("keydown", dismiss);
       obs.disconnect();
       chart.dispose();
     };
-  }, [series, years, detail, empty]);
+  }, [series, years, detail, empty, theme]);
   return empty ? (
     <div className="empty chart">所选时段暂无数据</div>
   ) : (
@@ -244,7 +262,10 @@ export function Chart({
       className="chart"
       role="img"
       aria-label={
-        series.map((m) => m.name).join("、") + "近" + years + "年趋势"
+        series.map((m) => countries[m.region].name + m.name).join("、") +
+        "近" +
+        years +
+        "年趋势"
       }
     />
   );

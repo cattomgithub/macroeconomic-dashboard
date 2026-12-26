@@ -1,0 +1,274 @@
+.manage {
+  overflow: hidden;
+  container: metrics / inline-size;
+}
+.management-tools,
+.management-exports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.management-tools {
+  padding: 18px 20px;
+}
+.management-tools .search {
+  flex: 1 1 130px;
+  max-width: 230px;
+}
+.management-tools select {
+  min-width: 110px;
+  padding-inline: 10px;
+  font-size: 0.93rem;
+  background: var(--panel);
+  border-radius: 8px;
+}
+.management-tools select,
+.management-tools .search {
+  min-height: 38px;
+  border: 1px solid color-mix(in srgb, var(--muted) 80%, var(--panel));
+}
+.management-exports {
+  margin-inline-start: auto;
+  column-gap: 20px;
+}
+.manage .link,
+.csv-import .link {
+  min-height: 36px;
+}
+
+.metric-scroll,
+.csv-scroll {
+  overflow: auto;
+  scroll-padding-block-start: 54px;
+}
+.metric-scroll {
+  max-height: max(24rem, 100svh - 280px);
+  border-top: 1px solid var(--sep);
+}
+.manage thead th,
+.csv-scroll thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  white-space: nowrap;
+}
+.manage th,
+.manage td {
+  padding: 7px 12px;
+  white-space: nowrap;
+}
+.manage td:first-child,
+.manage thead th:first-child button {
+  padding-inline-start: 20px;
+}
+.manage td:last-child,
+.manage thead th:last-child button {
+  padding-inline-end: 20px;
+}
+.manage thead button,
+.metric-region,
+.metric-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+.manage thead th:has(button) {
+  padding: 0;
+}
+.manage thead button {
+  width: 100%;
+  min-height: 46px;
+  padding-inline: 12px;
+}
+.manage th[aria-sort],
+.manage thead button:hover,
+.manage tbody tr:is(:hover, :focus-within) .metric-name {
+  color: var(--blue);
+}
+.manage tbody tr,
+.manage tbody th {
+  cursor: pointer;
+  background: var(--panel);
+}
+.manage tbody tr:is(:hover, :focus-within),
+.manage tbody tr:is(:hover, :focus-within) th {
+  background: var(--hover);
+}
+.metric-region {
+  gap: 9px;
+}
+.metric-region .flag {
+  width: 19px;
+  height: 19px;
+}
+.metric-name,
+.manage td:nth-child(3) {
+  color: var(--text);
+  font-weight: 550;
+}
+.metric-name {
+  min-height: 36px;
+  text-align: left;
+}
+.manage :is(th, td):is(:nth-child(3), :nth-child(7)) {
+  text-align: right;
+}
+.manage th:is(:nth-child(3), :nth-child(7)) button {
+  justify-content: end;
+}
+.manage td:nth-child(8) {
+  min-width: 145px;
+  max-width: 220px;
+  white-space: normal;
+}
+.metric-state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.csv-drop {
+  width: 100%;
+  padding: 24px 12px;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: var(--blue);
+  background: var(--control);
+  border: 1px dashed var(--muted);
+  border-radius: 12px;
+}
+.csv-drop:is(:hover, [data-dragging="true"]) {
+  background: var(--hover);
+  border-color: currentColor;
+}
+.csv-drop strong {
+  font-weight: 550;
+}
+.csv-instructions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-block: 12px;
+  font-size: 0.875rem;
+  color: var(--sub);
+}
+.csv-instructions a,
+.csv-import .primary {
+  margin-inline-start: auto;
+}
+.csv-import .warn,
+.csv-progress {
+  overflow-wrap: anywhere;
+  font-size: 0.93rem;
+}
+.csv-progress:not(:empty) {
+  margin-block: 12px;
+  font-weight: 550;
+}
+.csv-scroll {
+  max-height: 34svh;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.csv-scroll tbody th {
+  min-width: 6em;
+  background: var(--panel);
+  color: var(--text);
+}
+.csv-scroll td {
+  white-space: nowrap;
+}
+.csv-scroll .link {
+  margin: 6px 12px;
+}
+
+@container metrics (width >= 510px) {
+  .metric-scroll {
+    scroll-padding-inline-start: 15rem;
+  }
+  .manage tbody th {
+    position: sticky;
+    inset-inline-start: 0;
+  }
+  .manage thead th:nth-child(2) {
+    inset-inline-start: 0;
+    z-index: 2;
+  }
+}
+@container metrics (width < 700px) {
+  .management-tools {
+    padding: 14px;
+    gap: 10px;
+  }
+  .management-tools .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .management-tools select {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 4px;
+  }
+  .management-exports {
+    width: 100%;
+    justify-content: space-between;
+    column-gap: 10px;
+  }
+  .manage tbody th,
+  .manage td,
+  .manage thead button {
+    padding-inline: 8px;
+  }
+  .manage td:first-child,
+  .manage thead th:first-child button {
+    padding-inline-start: 12px;
+  }
+  .metric-name {
+    inline-size: clamp(7em, 100cqi - 174px, 160px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@container metrics (width < 330px) {
+  .management-tools select {
+    flex-basis: 35%;
+  }
+  .metric-region,
+  .manage thead button {
+    gap: 4px;
+  }
+  .manage table {
+    font-size: 0.86rem;
+  }
+}
+@media (pointer: coarse) {
+  .management-tools select,
+  .management-tools .search,
+  .manage .link,
+  .csv-import .link,
+  .csv-import .primary {
+    min-height: 48px;
+  }
+  .management-tools select,
+  .management-tools input {
+    font-size: max(16px, 1rem);
+  }
+}
+@media (max-width: 720px) {
+  .csv-scroll :is(td, th) {
+    padding: 9px 5px;
+    font-size: 0.86rem;
+  }
+  .csv-drop {
+    padding: 14px 10px;
+  }
+  .csv-import .primary {
+    width: 100%;
+  }
+}
