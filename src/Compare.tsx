@@ -18,18 +18,16 @@ import {
   type Metric,
   type Metrics,
 } from "./data";
-import { InfoTip, LatestValue, Modal, Years } from "./ui";
+import { InfoTip, LatestValue, Modal, rangeIssue, Years } from "./ui";
 
 function TrendTable({
   series,
   years,
   name,
-  chart,
 }: {
   series: Metric[];
   years: number;
   name: string;
-  chart: (typeof charts)[number];
 }) {
   const [limit, setLimit] = useState(50);
   const rows = useMemo(() => {
@@ -62,7 +60,7 @@ function TrendTable({
             <th scope="col">统计期</th>
             {series.map((m) => (
               <th scope="col" key={m.id}>
-                {seriesStyle(m, chart).name}
+                {seriesStyle(m).name}
                 {m.id === "US_rate" ? "上限" : m.id === "US_low" ? "下限" : ""}
               </th>
             ))}
@@ -88,18 +86,75 @@ function TrendTable({
   );
 }
 
+export function ComparisonGrid({
+  ms,
+  initial,
+}: {
+  ms: Metrics;
+  initial: number;
+}) {
+  const [slots, setSlots] = useState(() =>
+    [initial, ...[0, 1, 3, 6, 7].filter((id) => id !== initial)].slice(0, 5),
+  );
+  const [notice, setNotice] = useState("");
+  function panel(position: number) {
+    return (
+      <Compare
+        key={position}
+        ms={ms}
+        full={position === 0}
+        index={slots[position]}
+        onSelect={(next) => {
+          const other = slots.indexOf(next);
+          const updated = [...slots];
+          if (other !== -1) updated[other] = slots[position];
+          updated[position] = next;
+          setSlots(updated);
+          setNotice(
+            other === -1
+              ? ""
+              : `${charts[next].name}与${charts[slots[position]].name}已交换位置`,
+          );
+        }}
+      />
+    );
+  }
+  return (
+    <div className="compare">
+      <span className="sr-only" role="status">
+        {notice}
+      </span>
+      {panel(0)}
+      <div className="dual">{slots.slice(1).map((_, i) => panel(i + 1))}</div>
+    </div>
+  );
+}
+
 export function Compare({
   ms,
   full = false,
-  initial = 0,
+  index,
+  onSelect,
 }: {
   ms: Metrics;
   full?: boolean;
-  initial?: number;
+  index?: number;
+  onSelect?: (index: number) => void;
 }) {
   const [year, setYear] = useState(5);
-  const [i, setI] = useState(initial);
-  const [hidden, setHidden] = useState<string[]>([]);
+  const [localIndex, setLocalIndex] = useState(0);
+  const i = index ?? localIndex;
+  const [visibility, setVisibility] = useState<{
+    index: number;
+    ids: string[];
+  }>({ index: i, ids: [] });
+  const hidden = useMemo(
+    () => (visibility.index === i ? visibility.ids : []),
+    [visibility, i],
+  );
+  function setHidden(ids: string[]) {
+    setVisibility({ index: i, ids });
+  }
   const [zoom, setZoom] = useState(false);
   const [table, setTable] = useState(false);
   const chart = charts[i];
@@ -115,6 +170,8 @@ export function Compare({
   const latest = last(legend[0])?.[0];
   const sharedPeriod = latest && legend.every((m) => last(m)?.[0] === latest);
   const warnings = active.filter((m) => m.error || m.freshness?.stale);
+  const issue =
+    active.includes(ms.US_rate) && rangeIssue(ms.US_rate, ms.US_low);
   const viewLabel = table ? "切换到趋势图" : "切换到数据表";
   function body(expanded: boolean) {
     return (
@@ -130,7 +187,7 @@ export function Compare({
                   value={i}
                   onChange={(e) => {
                     setHidden([]);
-                    setI(Number(e.target.value));
+                    (onSelect ?? setLocalIndex)(Number(e.target.value));
                   }}
                 >
                   {charts.map((c, j) => (
@@ -158,16 +215,6 @@ export function Compare({
                 <Table size={18} trigger="none" />
               )}
             </button>
-            {(full || expanded) && (
-              <a
-                className="icon"
-                href={download(active, year)}
-                aria-label="导出图表数据"
-                title="导出图表数据"
-              >
-                <Download size={18} trigger="none" />
-              </a>
-            )}
             {!expanded && (
               <button
                 className="icon"
@@ -179,6 +226,18 @@ export function Compare({
                 <Expand size={18} trigger="none" />
               </button>
             )}
+            {(full || expanded) &&
+              active.some(
+                (m) => timestamp(last(m)?.[0] ?? "") >= since(year),
+              ) && (
+                <a className="link chart-export" href={download(active, year)}>
+                  <Download size={18} trigger="none" />
+                  导出图表数据
+                  <span className="sr-only">
+                    ，{name}，近 {year} 年可见序列，CSV 格式
+                  </span>
+                </a>
+              )}
           </div>
         </div>
         <div
@@ -193,7 +252,7 @@ export function Compare({
           data-common-period={!!sharedPeriod}
         >
           {legend.map((m) => {
-            const style = seriesStyle(m, chart);
+            const style = seriesStyle(m);
             const lower = m.id === "US_rate" ? ms.US_low : undefined;
             const metricName = lower ? countries.US.rate : m.name;
             const date = period(last(m)?.[0]);
@@ -231,6 +290,11 @@ export function Compare({
             );
           })}
         </div>
+        {issue && (
+          <p className="warn" role="status">
+            联邦基金目标区间{issue}。
+          </p>
+        )}
         {warnings.length > 0 && (
           <p className="warn" role="status">
             {warnings
@@ -245,10 +309,9 @@ export function Compare({
             series={active}
             years={year}
             name={name}
-            chart={chart}
           />
         ) : (
-          <Chart series={active} years={year} definition={chart} />
+          <Chart series={active} years={year} />
         )}
         {(full || expanded) && <p className="note">{note}</p>}
       </>

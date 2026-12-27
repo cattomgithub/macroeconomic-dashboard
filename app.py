@@ -1,10 +1,13 @@
 import csv
+import hashlib
 import io
+import json
 import threading
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
@@ -20,8 +23,8 @@ from storage import (
     init,
     now,
     period_date,
-    records,
     save,
+    section_records,
     validate,
 )
 
@@ -60,27 +63,15 @@ def overview():
     return {"metrics": dashboard(), "groups": GROUPS, "job": job}
 
 
+SECTIONS = ("rows", "imports", "history")
+
+
 @app.get("/api/series/{k}")
 def series(k: str):
     if k not in METRICS:
         raise HTTPException(404, "指标不存在")
     with connect() as db:
-        return dict(
-            rows=records(db, k, True),
-            history=[
-                dict(r)
-                for r in db.execute(
-                    "SELECT * FROM history WHERE id=? ORDER BY stamp DESC", (k,)
-                )
-            ],
-            imports=[
-                dict(r)
-                for r in db.execute(
-                    "SELECT * FROM obs WHERE id=? AND manual=1 ORDER BY period DESC",
-                    (k,),
-                )
-            ],
-        )
+        return {section: section_records(db, k, section) for section in SECTIONS}
 
 
 def collect(keys, provider):
@@ -104,6 +95,22 @@ def collect(keys, provider):
         ]
         for k in keys
     }
+
+
+def refresh_error(exc):
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+        reason = "请求超时，请稍后重试"
+    elif isinstance(exc, (ConnectionError, httpx.RequestError)):
+        reason = "无法连接数据源，请检查网络后重试"
+    elif isinstance(exc, httpx.HTTPStatusError):
+        reason = "数据源暂时无法提供数据，请稍后重试"
+    elif isinstance(exc, ValueError):
+        # Collectors provide specific, localized explanations for changed series.
+        detail = str(exc)
+        reason = detail if any("一" <= c <= "鿿" for c in detail) else "数据格式异常，请核对来源"
+    else:
+        reason = "暂时无法读取数据，请稍后重试或核对来源"
+    return "更新失败，已保留原数据 · " + reason[:90]
 
 
 def refresh(tasks):
@@ -137,8 +144,7 @@ def refresh(tasks):
                                 raise ValueError("源数据早于缓存")
                             save(db, k, rows, now())
                     except Exception as e:
-                        msg = str(e) if isinstance(e, ValueError) else type(e).__name__
-                        msg = "更新失败，已保留原数据 · " + msg[:90]
+                        msg = refresh_error(e)
                         with connect() as db:
                             db.execute(
                                 "INSERT INTO checks VALUES(?,NULL,?) ON CONFLICT(id) DO UPDATE SET error=excluded.error",
@@ -188,13 +194,13 @@ def progress():
     return job
 
 
-def parse_csv(text):
+def parse_csv(text, db=None):
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
     if not {"id", "period", "value"}.issubset(reader.fieldnames or []):
         raise ValueError("缺少 id、period 或 value 列，请使用模板")
     out = []
     seen = set()
-    with connect() as db:
+    with (nullcontext(db) if db is not None else connect()) as db:
         for i, row in enumerate(reader, 2):
             try:
                 k, p, v = [
@@ -210,10 +216,18 @@ def parse_csv(text):
                     raise ValueError("同一指标和统计期重复")
                 seen.add((k, p))
                 value = validate(k, p, v, pub)
-                found = db.execute(
-                    "SELECT manual FROM obs WHERE id=? AND period=? ORDER BY manual LIMIT 1",
-                    (k, p),
-                ).fetchone()
+                existing = {
+                    r["manual"]: r
+                    for r in db.execute(
+                        "SELECT manual,value,published,source FROM obs WHERE id=? AND period=?",
+                        (k, p),
+                    )
+                }
+                manual = existing.get(1)
+                action = "新增"
+                if manual is not None:
+                    previous = (manual["value"], manual["published"], manual["source"])
+                    action = "无变化" if previous == (value, pub, source) else "更新"
                 out.append(
                     dict(
                         id=k,
@@ -221,11 +235,11 @@ def parse_csv(text):
                         value=value,
                         published=pub,
                         source=source,
-                        action="新增"
-                        if not found
-                        else "更新手动值"
-                        if found[0]
-                        else "保留公开值",
+                        action=action,
+                        previous=manual["value"] if manual is not None else None,
+                        previous_source=manual["source"] if manual is not None else None,
+                        previous_published=manual["published"] if manual is not None else None,
+                        public=existing[0]["value"] if 0 in existing else None,
                     )
                 )
             except ValueError as e:
@@ -236,31 +250,49 @@ def parse_csv(text):
 
 
 @app.post("/api/import")
-async def upload(request: Request, commit: bool = False):
+async def upload(request: Request, response: Response, commit: bool = False):
     data = await request.body()
     if len(data) > 3_000_000:
         raise HTTPException(413, "文件不可超过 3 MB")
     try:
-        rows = parse_csv(data.decode("utf-8-sig"))
-    except (ValueError, csv.Error) as e:
-        raise HTTPException(400, str(e)) from e
-    if commit:
-        grouped = defaultdict(list)
-        for r in rows:
-            grouped[r["id"]].append(
-                (r["period"], r["value"], r["published"], r["source"])
-            )
+        text = data.decode("utf-8-sig")
         with connect() as db:
+            # Reserve the writer before re-checking the preview, so no other
+            # import or public-data refresh can change it before the write.
+            db.execute("BEGIN IMMEDIATE" if commit else "BEGIN")
+            rows = parse_csv(text, db)
+            payload = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+            etag = '"' + hashlib.sha256(payload.encode()).hexdigest()[:32] + '"'
+            if not commit:
+                response.headers["ETag"] = etag
+                return rows
+            expected = request.headers.get("if-match")
+            if expected is not None and expected != etag:
+                raise HTTPException(412, "预览后数据已变化，请重新选择文件并核对。")
+            grouped = defaultdict(list)
+            for r in rows:
+                if r["action"] != "无变化":
+                    grouped[r["id"]].append(
+                        (r["period"], r["value"], r["published"], r["source"])
+                    )
             for k, vals in grouped.items():
                 save(db, k, vals, now(), True)
+    except UnicodeDecodeError as e:
+        raise HTTPException(400, "无法识别文件编码，请另存为 UTF-8 CSV 后重试") from e
+    except csv.Error as e:
+        raise HTTPException(400, "无法解析 CSV，请检查分隔符、引号和字段长度") from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
     return rows
 
 
 @app.get("/api/export")
-def export(ids: str = "", template: bool = False, after: str = ""):
+def export(ids: str = "", template: bool = False, after: str = "", section: str = "rows"):
     keys = ids.split(",") if ids else list(METRICS)
     if any(k not in METRICS for k in keys):
         raise HTTPException(400, "无效指标")
+    if section not in SECTIONS:
+        raise HTTPException(400, "未知记录类型")
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(
@@ -278,6 +310,7 @@ def export(ids: str = "", template: bool = False, after: str = ""):
             "url",
         ]
     )
+    header_end = buf.tell()
     with connect() as db:
         for k in keys:
             m = METRICS[k]
@@ -285,7 +318,7 @@ def export(ids: str = "", template: bool = False, after: str = ""):
                 if m["mode"] != "derived":
                     w.writerow([k, "", "", "", "", m["name"], m["unit"], m["freq"]])
             else:
-                for r in records(db, k, True):
+                for r in section_records(db, k, section):
                     if (
                         after
                         and period_date(r["period"], m["freq"]).isoformat() < after
@@ -310,7 +343,9 @@ def export(ids: str = "", template: bool = False, after: str = ""):
                             else "",
                         ]
                     )
-    name = "template" if template else "macro"
+    if buf.tell() == header_end:
+        return Response(status_code=204)
+    name = "template" if template else "macro" if section == "rows" else "macro-" + section
     return Response(
         "\ufeff" + buf.getvalue(),
         media_type="text/csv",

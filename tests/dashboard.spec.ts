@@ -211,6 +211,11 @@ test("减少透明度和动态效果时，导航与搜索弹窗不依赖背景�
       .map((el) => el.tagName);
   });
   expect(blurred).toEqual([]);
+  expect(
+    await page.evaluate(
+      () => getComputedStyle(document.body, "::before").display,
+    ),
+  ).toBe("none");
 });
 
 test("320 像素下增大文字间距，放大图表和数据表均在弹窗内重排", async ({
@@ -273,7 +278,7 @@ test("放大文字到 200% 时政策利率完整显示，不撑宽总览", async
   await page.addStyleTag({
     content: `html { font-size: ${original * 2}px !important; }`,
   });
-  const rates = page.getByRole("region", { name: "政策利率" });
+  const rates = page.getByRole("region", { name: "政策利率与 LPR" });
   for (const width of [1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(() => document.fonts.ready);
@@ -337,22 +342,22 @@ test("欧洲四国对比支持按国家选择并在表格中保留一致顺序",
 
 test("跨市场、长单位和时效提示在窄屏可用", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
-  await page.getByRole("button", { name: "市场与风险" }).click();
+  const picker = page.getByRole("combobox", { name: "指标类别" });
+  await picker.selectOption({ label: "市场与风险" });
   const matrix = page.getByRole("region", { name: "各经济体指标" });
   await expect(matrix.getByRole("button", { name: /铜金比/ })).toBeVisible();
   await expect(matrix.getByRole("button", { name: /TTF/ })).toContainText(
     "待导入",
   );
   await checkAccessibility(page, "市场与风险");
-  const buttons = page
-    .getByRole("group", { name: "指标类别" })
-    .getByRole("button");
-  for (const btn of await buttons.all()) {
-    await btn.click();
+  const categories = await picker.locator("option").allTextContents();
+  expect(categories).toHaveLength(10);
+  for (const label of categories) {
+    await picker.selectOption({ label });
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
     );
-    expect.soft(overflow, await btn.innerText()).toBeLessThanOrEqual(0);
+    expect.soft(overflow, label).toBeLessThanOrEqual(0);
   }
   await page.getByLabel(/趋势指标/).selectOption({ label: "中国短端利率" });
   const trend = page.getByRole("region", { name: "中国短端利率" });
@@ -382,4 +387,180 @@ test("Esc 先收起悬停数据，再关闭放大图表", async ({ page }) => {
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+});
+
+test("读取失败保留上次快照，重试成功后恢复本地数据提示", async ({ page }) => {
+  const local = page.locator(".local");
+  await expect(local).toHaveText("本地数据");
+  await page.route("**/api/refresh?*", (route) => route.abort());
+  await page.route("**/api/dashboard", (route) => route.abort(), { times: 1 });
+  await page.getByRole("button", { name: "刷新数据", exact: true }).click();
+  await expect(local).toContainText("显示上次数据");
+  const alert = page.getByRole("main").getByRole("alert");
+  await expect(alert).toContainText("读取失败");
+  await expect(page.locator(".cell").first()).toContainText("2.3%");
+  await checkAccessibility(page, "重读失败");
+  await alert.getByRole("button", { name: "重新加载" }).press("Enter");
+  await expect(local).toHaveText("本地数据");
+  await expect(alert).toHaveCount(0);
+});
+
+test("地区与名称优先匹配，搜索结果标出统计期和滞后", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.keyboard.press("Control+k");
+  const input = page.getByRole("combobox", { name: "搜索指标" });
+  await input.fill("CN_repo7");
+  const result = page
+    .getByRole("dialog")
+    .getByRole("option", { selected: true });
+  await expect(result).toContainText("2026.10.30");
+  await expect(result).toContainText("数据滞后");
+  await checkAccessibility(page, "窄屏滞后搜索结果");
+  await input.fill("日本 GDP");
+  await expect(result).toContainText("日本");
+  await expect(result).toContainText("实际 GDP");
+  await expect(page.getByRole("dialog").getByRole("option")).toHaveCount(2);
+  await input.press("ArrowDown");
+  await expect(result).toContainText("JP_yoy");
+  await input.press("ArrowUp");
+  await expect(result).toContainText("JP_gdp");
+  await input.press("Enter");
+  await expect(page.getByRole("dialog")).toContainText("日本 / 季度");
+  await page.keyboard.press("Escape");
+  await page.getByLabel("筛选指标").fill("日本 GDP");
+  await expect(page.locator(".country").first()).toContainText("日本");
+});
+
+test("变动按原值计算，保留方向、单位、缺期和持平信息", async ({ page }) => {
+  const filter = page.getByLabel("筛选指标");
+  const cell = page.locator(".cell").first();
+  for (const [code, expected] of [
+    ["JP_yoy", "持平"],
+    ["JP_rate", "上升25bp"],
+    ["US_control", "上升0.4个百分点"],
+    ["US_cpi", "下降0.1个百分点"],
+  ]) {
+    await filter.fill(code);
+    await expect(cell.locator(".delta")).toContainText(expected);
+  }
+  await cell.press("Enter");
+  const stats = page.locator("dialog .stats");
+  await expect(stats.locator("strong")).toHaveText(["3.7%", "3.7%"]);
+  await expect(stats.locator(".minus .change-value")).toHaveText("0.1个百分点");
+  await expect(stats.locator(".change-period")).toHaveText("较 2026.09");
+  await expect(stats).toContainText("未舍入");
+});
+
+test("微小变动保留方向，错期的利率上下限不合并", async ({ page }) => {
+  await page.route("**/api/dashboard", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.metrics.JP_yoy.rows = [
+      ["2026-Q2", 0, 0],
+      ["2026-Q3", -0.01, 0],
+    ];
+    data.metrics.US_low.rows = [];
+    await route.fulfill({ response, json: data });
+  });
+  await page.reload();
+  const cell = page.getByRole("button", { name: /日本 实际 GDP 同比/ });
+  await expect(cell.locator(".minus .change-value")).toHaveText("<0.1个百分点");
+  const rate = page.locator(".rate").first();
+  await expect(rate).toContainText("暂无下限数据");
+  await expect(rate.locator("strong")).toContainText("上限");
+  await page.getByRole("button", { name: /查看对比/ }).click();
+  await expect(page.locator(".full")).toContainText("暂无下限数据");
+});
+
+test("手机首屏显示首项 GDP，利率可展开，空筛选可恢复", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator(".cell strong").first()).toBeInViewport();
+  await expect(page.locator(".country-panel .cell:first-child b")).toHaveText(
+    Array(4).fill("实际 GDP 同比"),
+  );
+  const rates = page.getByRole("button", {
+    name: "政策利率与 LPR",
+    exact: true,
+  });
+  await expect(rates).toHaveAttribute("aria-expanded", "false");
+  await rates.press("Space");
+  await expect(
+    page
+      .getByRole("region", { name: "政策利率与 LPR" })
+      .getByRole("button", { name: /中国.*1 年期 LPR/ }),
+  ).toBeVisible();
+  await rates.press("Space");
+  await page.getByRole("button", { name: /查看 GDP 环比/ }).press("Enter");
+  const picker = page.getByRole("combobox", { name: "指标类别" });
+  await expect(picker).toBeFocused();
+  await expect(picker.locator("option:checked")).toHaveText("经济增长");
+  await expect(page.locator(".cell").first()).toContainText("环比折年率");
+  const filter = page.getByLabel("筛选指标");
+  await filter.fill("无此指标XYZ");
+  await expect(page.locator(".matrix .note")).toHaveCount(0);
+  await page.getByRole("button", { name: "清空筛选" }).press("Enter");
+  await expect(filter).toBeFocused();
+  await expect(picker.locator("option:checked")).toHaveText("经济增长");
+});
+
+test("对比图交换位置，德国图例一致，CSV 仅导出所选时间和序列", async ({
+  page,
+}) => {
+  await visit(page, "跨区对比");
+  const markers = page
+    .locator(".legend button")
+    .filter({ hasText: "德国" })
+    .locator("i");
+  await expect(markers).toHaveCount(2);
+  const styles = await markers.evaluateAll((nodes) =>
+    nodes.map((node) => [
+      node.className,
+      getComputedStyle(node).backgroundColor,
+    ]),
+  );
+  expect(styles[0][0]).toBe("rect");
+  expect(styles[1]).toEqual(styles[0]);
+  const main = page.locator(".full");
+  await main.getByLabel(/趋势指标/).selectOption({ label: "实际 GDP 同比" });
+  const titles = await page
+    .locator(".trend h2")
+    .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("aria-label")));
+  expect(new Set(titles).size).toBe(5);
+  expect(titles.slice(0, 2)).toEqual(["实际 GDP 同比", "通胀走势"]);
+  await main.getByRole("button", { name: "1年", exact: true }).click();
+  await main.locator(".legend button").first().press("Space");
+  const link = main.getByRole("link", { name: /导出图表数据/ });
+  const url = new URL((await link.getAttribute("href"))!, page.url());
+  expect(url.searchParams.get("ids")).toBe("EA_yoy,JP_yoy,CN_gdp");
+  expect(url.searchParams.get("after")).toBe(
+    await page.evaluate(() => {
+      const now = new Date();
+      return new Date(Date.UTC(now.getFullYear() - 1, now.getMonth(), 1))
+        .toISOString()
+        .slice(0, 10);
+    }),
+  );
+  await expect(
+    page.getByRole("link", { name: "导出全部数据" }),
+  ).toHaveAttribute("href", "/api/export");
+});
+
+test("错误 CSV 指明行号和中文修复办法，键盘仍可重新选择", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await visit(page, "数据管理");
+  await page.getByRole("button", { name: "导入 CSV" }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("选择 CSV 文件").setInputFiles({
+    name: "invalid.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("id,period,value\nUS_ism,2024-01,nope"),
+  });
+  await expect(dialog.getByRole("alert")).toContainText("第 2 行：数值无效");
+  await expect(dialog.getByRole("button", { name: /确认导入/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: /选择或拖入/ }).focus();
+  await expect(
+    dialog.getByRole("button", { name: /选择或拖入/ }),
+  ).toBeFocused();
+  await checkAccessibility(page, "窄屏导入错误");
 });

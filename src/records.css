@@ -1,0 +1,55 @@
+.record-count {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-height: 36px;
+  margin-block: 0 10px;
+  color: var(--sub);
+  font-size: 0.94rem;
+}
+.historyTabs .link {
+  min-height: 34px;
+}
+.csv-scroll small {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+  white-space: normal;
+}
+.csv-scroll th[scope="row"] {
+  min-width: 9em;
+}
+.csv-scroll .csv-change {
+  max-inline-size: min(18rem, 60vw);
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  color: var(--sub);
+}
+.csv-scroll td:nth-child(2),
+.csv-scroll td:nth-child(2) small {
+  white-space: nowrap;
+  text-align: right;
+}
+.csv-scroll thead th:nth-child(2) {
+  text-align: right;
+}
+.import-summary {
+  margin-block: 16px;
+  color: var(--sub);
+  line-height: 1.6;
+}
+.import-summary p:first-child {
+  font-weight: 550;
+  color: var(--text);
+}
+.import-summary + .warn:not(:empty) {
+  margin-bottom: 12px;
+}
+@media (pointer: coarse) {
+  .record-count .link,
+  .historyTabs .link,
+  .historyTabs button {
+    min-height: 44px;
+  }
+}

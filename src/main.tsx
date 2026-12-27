@@ -14,8 +14,9 @@ import { api, type Job, type Metric, type Snapshot } from "./data";
 import { ThemeContext, useTheme } from "./theme";
 import { Header, PageHead } from "./Header";
 import { Overview } from "./Overview";
-import { Compare } from "./Compare";
+import { ComparisonGrid } from "./Compare";
 import { Indicator } from "./Indicator";
+import { Modal } from "./ui";
 
 const SearchPalette = lazy(() =>
   import("./SearchPalette").then(({ SearchPalette }) => ({
@@ -34,15 +35,22 @@ function useDashboard() {
   const [snap, setSnap] = useState<Snapshot>();
   const [job, setJob] = useState<Job>();
   const [error, setError] = useState("");
+  const latestRead = useRef(0);
+  const refreshVersion = useRef(0);
 
   const reload = useCallback(async () => {
-    setError("");
+    const request = ++latestRead.current;
+    const version = refreshVersion.current;
     try {
       const data = await api<Snapshot>("dashboard");
+      if (request !== latestRead.current) return;
+      setError("");
       setSnap(data);
-      setJob(data.job);
+      // A read started before a refresh must not stop its progress polling.
+      if (version === refreshVersion.current) setJob(data.job);
     } catch {
-      setError("读取失败，请检查本地服务是否正在运行。");
+      if (request === latestRead.current)
+        setError("读取失败，请检查本地服务是否正在运行。");
     }
   }, []);
 
@@ -100,6 +108,7 @@ function useDashboard() {
     try {
       const started = await api<Job>("refresh?region=" + region, "");
       // Always check once, even when a fast job finished during the POST.
+      refreshVersion.current++;
       setJob({ ...started, running: true });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "刷新失败");
@@ -113,13 +122,14 @@ function App() {
   const { snap, job, error, refresh, reload } = useDashboard();
   const { dark, toggle } = useTheme();
   const [page, setPage] = useState(0);
-  const [modal, setModal] = useState("");
+  const [modal, setModal] = useState<string | { kind: "import" }>("");
   const [region, setRegion] = useState("ALL");
   const [compare, setCompare] = useState(0);
   const main = useRef<HTMLElement>(null);
   const open = useCallback((m: Metric) => setModal(m.id), []);
   const close = () => setModal("");
-  const upload = () => setModal("import");
+  // Each import has its own identity, even if another import opens before it finishes.
+  const upload = () => setModal({ kind: "import" });
 
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
@@ -160,6 +170,13 @@ function App() {
     </div>
   );
   if (!snap) return <main>{retry || loading}</main>;
+  const opening = (title: string) => (
+    <Modal title={title} close={close}>
+      <div className="empty" role="status">
+        正在打开{title}…
+      </div>
+    </Modal>
+  );
 
   const ms = snap.metrics;
   const updated = Object.values(ms).reduce(
@@ -179,6 +196,7 @@ function App() {
         <PageHead
           page={page}
           updated={updated}
+          readFailed={!!error}
           job={job ?? snap.job}
           refresh={refresh}
           upload={upload}
@@ -192,15 +210,7 @@ function App() {
             showRates={() => navigate(1, "ALL", 2)}
           />
         ) : page === 1 ? (
-          <div className="compare">
-            <Compare key={compare} ms={ms} full initial={compare} />
-            <div className="dual">
-              <Compare ms={ms} initial={compare === 1 ? 0 : 1} />
-              <Compare ms={ms} initial={3} />
-              <Compare ms={ms} initial={6} />
-              <Compare ms={ms} initial={7} />
-            </div>
-          </div>
+          <ComparisonGrid key={compare} ms={ms} initial={compare} />
         ) : (
           <Suspense fallback={loading}>
             <Management
@@ -221,16 +231,16 @@ function App() {
         toastOptions={{ closeButtonAriaLabel: "关闭通知" }}
       />
       {modal === "search" ? (
-        <Suspense fallback={loading}>
+        <Suspense fallback={opening("搜索指标")}>
           <SearchPalette metrics={ms} open={open} close={close} />
         </Suspense>
-      ) : modal === "import" ? (
-        <Suspense fallback={loading}>
+      ) : typeof modal === "object" ? (
+        <Suspense fallback={opening("导入数据")}>
           <ImportPanel
             close={close}
             ms={ms}
             complete={() => {
-              close();
+              setModal((current) => (current === modal ? "" : current));
               reload();
               toast.success("已保存手动数据");
             }}

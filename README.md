@@ -58,10 +58,13 @@ Windows 可将最后一行换成 `py -3 start.py`，或双击 `start.bat`。macO
 | 查市场与数据时效 | 在「全球总览」选择「市场与风险」浏览外汇、能源、运价、波动率及股指。在「数据管理」筛选「数据滞后」，打开详情查看统计期、阈值和来源。 |
 | 核对图上的具体数字 | 按 <kbd>Tab</kbd> 移动到图表的表格切换按钮，按 <kbd>Enter</kbd>，逐期查看所选区间内各经济体的数值。 |
 | 更新一个地区 | 点击「刷新数据」旁的箭头选择地区。主按钮更新全部可采集指标。刷新失败会保留原值，可在「数据管理」查看原因。 |
-| 导出部分数据 | 在「数据管理」按地区、状态和关键词筛选，点击列标题排序，再导出筛选结果。 |
+| 导出图表数据 | 在跨区对比主图或放大图中点击「导出图表数据」，CSV 仅包含当前时段和已选序列。页首的「导出全部数据」不受图表选择影响。 |
+| 导出部分数据 | 在「数据管理」按地区、状态和关键词筛选，再导出有观测值的指标。详情中的导出跟随当前记录类型和时间范围，选择「全部」也能查看五年前的记录。 |
 
 > [!TIP]
-> **比较增长时先看口径。** 总览里的美国和日本显示实际 GDP 环比折年率，欧元区显示环比，中国显示单季同比。跨区对比统一显示同比，其中美欧使用季调序列，日本使用原始序列。
+> **比较增长时先看口径。** 核心指标与跨区对比统一显示实际 GDP 同比，其中美欧使用季调序列，日本使用原始序列。进入「经济增长」仍可查看美国和日本的环比折年率、欧元区的环比增速。
+
+页首时间取本地各指标最近一次成功检查或导入时间的最大值。每个指标的统计期单独标注。变动先按原始观测值作差，再按显示精度舍入。若跨过缺失期，变动旁会列出比较的统计期。
 
 ## 数据与口径
 
@@ -96,7 +99,7 @@ Windows 可将最后一行换成 `py -3 start.py`，或双击 `start.bat`。macO
 
 ## 导入 CSV
 
-在「数据管理」下载模板，保留要填写的行。将 UTF-8 编码的 CSV 文件（最大 3 MB）拖入导入区，或点击选择文件。预览并核对每一行的处理方式，确认后才写入数据库。
+在「数据管理」按需筛选并下载模板，保留要填写的行。将 UTF-8 编码的 CSV 文件（最大 3 MB）拖入导入区，或点击选择文件。预览会区分新增、更新和无变化的手动记录，并列出优先展示的公开值。确认后才写入数据库。若相关记录在预览后发生变化，网页会中止写入并提示重新选择文件。
 
 ```csv
 id,period,value,published,source
@@ -129,7 +132,7 @@ npm run test:ui
 Windows 的 Python 路径为 `.venv\Scripts\python.exe`。已有 `/usr/bin/chromium` 时可跳过浏览器安装，也可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指向本机 Chromium。
 
 - [后端测试](test_app.py)使用临时数据库，检查快照、利差、导入冲突、修订与刷新失败回退。
-- [界面测试](tests/dashboard.spec.ts)使用独立数据库和本机 18765 端口，覆盖键盘操作、筛选、CSV 预览、窄屏布局和亮暗主题的 axe 自动检查。详见 [Modern Web Guidance 与 WCAG 2.2 AA 检查记录](docs/accessibility.md)。
+- [界面测试](tests/)使用独立数据库和本机端口（Chromium 18765、Firefox 18767），覆盖键盘操作、筛选、CSV 预览、窄屏布局和亮暗主题的 axe 自动检查。详见 [Modern Web Guidance 与 WCAG 2.2 AA 检查记录](docs/accessibility.md)。
 
 <details>
 <summary><strong>本地 HTTP API</strong></summary>
@@ -141,8 +144,9 @@ Windows 的 Python 路径为 `.venv\Scripts\python.exe`。已有 `/usr/bin/chrom
 | `GET /api/dashboard` | 指标目录、分组、时间序列和当前刷新进度 |
 | `GET /api/series/US_pce` | 单项指标的观测值、来源、手动记录和修订历史 |
 | `GET /api/export?ids=US_2y,US_10y&after=2025-01-01` | 导出指定起始日（含）之后的 CSV。省略参数可导出全部数据 |
-| `GET /api/export?template=true` | 下载导入模板 |
-| `POST /api/import` | 请求体为 CSV 原文，默认仅预览。追加 `?commit=true` 才会写入 |
+| `GET /api/export?ids=US_gdp&section=imports` | `section` 可选 `rows`（默认历史数据）、`imports`（手动数据）、`history`（修订前记录）。无匹配记录返回 204 |
+| `GET /api/export?template=true` | 下载导入模板，可用 `ids` 限定指标 |
+| `POST /api/import` | 请求体为 CSV 原文，默认仅预览。追加 `?commit=true` 才会写入。提交时将预览响应的 `ETag` 作为 `If-Match` 请求头，版本冲突返回 412。兼容旧客户端，省略该头时跳过版本检查 |
 | `POST /api/refresh?region=EA` | 启动刷新，支持 `US`、`EA`、`JP`、`CN`、`GB`、`GL`、`ALL`（默认）。跨市场刷新包含所需的三国国债分项 |
 | `GET /api/job` | 查询刷新进度、错误及当期未报价的逆回购期限（`unquoted`） |
 
@@ -150,10 +154,10 @@ Windows 的 Python 路径为 `.venv\Scripts\python.exe`。已有 `/usr/bin/chrom
 
 ### 界面设计
 
-按照 [Duoasa 的原帖](https://x.com/double_asa/status/2136793813272162596) 和 [Liquid Glass Design Spec](https://github.com/Duoasa/Liquid-Glass-Design-Spec) 的分层思路，图表和数据平铺，导航、操作按钮与弹窗使用玻璃质感。页首的点阵地球取自 [Natural Earth](https://www.naturalearthdata.com/) 陆地轮廓，由 [world-atlas](https://github.com/topojson/world-atlas) 数据生成本地 SVG。
+按照 [Duoasa 的原帖](https://x.com/double_asa/status/2136793813272162596) 和 [Liquid Glass Design Spec](https://github.com/Duoasa/Liquid-Glass-Design-Spec) 的分层思路，主导航保留液态玻璃，图表和数据平铺，操作按钮使用实色，弹窗衬底保留轻微模糊。总览页首的点阵地球取自 [Natural Earth](https://www.naturalearthdata.com/) 陆地轮廓，由 [world-atlas](https://github.com/topojson/world-atlas) 数据生成本地 SVG。
 
 - 导航通过 [@librecosta/liquid-glass](https://github.com/librecosta/liquid-glass) 在支持的 Chromium 浏览器中折射背景，其他浏览器使用 CSS 模糊或着色底。选中态通过 CSS 锚点定位，缺少支持时直接高亮当前按钮。
-- 使用 [Kubai Icons](https://icons.kubai.design/) 的双色图标区分导航和指标类别，线性图标表示方向、关闭等操作。国旗来自 [flag-icons](https://flagicons.lipis.dev/)。图标和字体随前端打包，离线可用。
+- 使用 [Kubai Icons](https://icons.kubai.design/) 的双色图标区分导航入口，线性图标表示方向、关闭等操作。指标分类在宽屏使用文字按钮，窄屏改用原生下拉菜单。国旗来自 [flag-icons](https://flagicons.lipis.dev/)。图标和字体随前端打包，离线可用。
 - 页面跟随系统亮暗主题，也可用右上角按钮切换。系统开启减少透明度、增强对比度或强制颜色时会关闭背景折射和模糊。减少动态效果会关闭滑动、缩放和数字过渡。
 
 ### 参与开发

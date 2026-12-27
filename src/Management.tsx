@@ -1,9 +1,8 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type ColumnDef,
   flexRender,
   getCoreRowModel,
-  getFilteredRowModel,
   getSortedRowModel,
   useReactTable,
 } from "@tanstack/react-table";
@@ -25,7 +24,7 @@ import {
   type Snapshot,
   status,
 } from "./data";
-import { Flag, matches, SearchBox } from "./ui";
+import { Flag, SearchBox, searchMetrics } from "./ui";
 import "./management.css";
 
 const statuses = [
@@ -43,12 +42,24 @@ const collator = new Intl.Collator("zh-CN", {
   sensitivity: "base",
 });
 
+function MetricState({ m }: { m: Metric }) {
+  return (
+    <span
+      className={
+        m.error || m.freshness?.stale ? "metric-state warn" : "metric-state"
+      }
+      title={m.error || undefined}
+    >
+      {status(m)}
+    </span>
+  );
+}
+
 function metricColumns(open: (m: Metric) => void): ColumnDef<Metric>[] {
   return [
     {
       accessorKey: "region",
       header: "经济体",
-      filterFn: "equals",
       sortingFn: (a, b) =>
         collator.compare(
           countries[a.original.region].name,
@@ -64,18 +75,20 @@ function metricColumns(open: (m: Metric) => void): ColumnDef<Metric>[] {
     {
       accessorKey: "name",
       header: "指标",
-      filterFn: (row, _, query) => matches(row.original, query),
       cell: ({ row: { original: m } }) => (
         <button
           className="metric-name"
-          aria-label={m.name + " · " + countries[m.region].name}
           aria-haspopup="dialog"
           onClick={(e) => {
             e.stopPropagation();
             open(m);
           }}
         >
-          {m.name}
+          {m.name}{" "}
+          <span className="muted block mt-[3px] @min-[48rem]/metrics:sr-only">
+            {countries[m.region].name}
+            {last(m) && " · " + period(last(m)?.[0])}
+          </span>
         </button>
       ),
     },
@@ -85,21 +98,21 @@ function metricColumns(open: (m: Metric) => void): ColumnDef<Metric>[] {
       accessorFn: (m) => last(m)?.[1],
       sortingFn: "basic",
       sortDescFirst: true,
-      cell: ({ row: { original: m } }) => fmt(m, last(m)?.[1]),
+      cell: ({ row: { original: m } }) => (
+        <>
+          {fmt(m, last(m)?.[1])}
+          <span className="metric-context muted">
+            <span className="sr-only">状态</span>
+            <MetricState m={m} />
+          </span>
+        </>
+      ),
     },
     {
       id: "status",
       header: "状态",
       accessorFn: status,
-      filterFn: "equals",
-      cell: ({ row: { original: m } }) => (
-        <span
-          className={`metric-state ${m.error || m.freshness?.stale ? "warn" : m.rows.length ? "plus" : ""}`}
-          title={m.error || undefined}
-        >
-          {status(m)}
-        </span>
-      ),
+      cell: ({ row: { original: m } }) => <MetricState m={m} />,
     },
     {
       id: "freq",
@@ -148,33 +161,37 @@ export function Management({
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("");
-  const data = useMemo(() => Object.values(snap.metrics), [snap.metrics]);
+  const scroll = useRef<HTMLDivElement>(null);
+  const data = useMemo(() => {
+    const scope = Object.values(snap.metrics).filter(
+      (m) =>
+        (region === "ALL" || m.region === region) &&
+        (!filter || status(m) === filter),
+    );
+    return searchMetrics(scope, q);
+  }, [snap.metrics, region, filter, q]);
+  useLayoutEffect(() => {
+    scroll.current?.scrollTo(0, 0);
+  }, [region, filter, q]);
+
   const columns = useMemo(() => metricColumns(open), [open]);
-  const columnFilters = useMemo(
-    () =>
-      [
-        { id: "region", value: region === "ALL" ? "" : region },
-        { id: "status", value: filter },
-        { id: "name", value: q.trim() },
-      ].filter((f) => f.value),
-    [region, filter, q],
-  );
   const table = useReactTable({
     data,
     columns,
     getRowId: (m) => m.id,
-    state: { columnFilters },
     defaultColumn: {
       sortUndefined: "last",
       sortingFn: (a, b, id) => collator.compare(a.getValue(id), b.getValue(id)),
     },
     enableMultiSort: false,
     getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
   });
   const { rows } = table.getRowModel();
   const [sort] = table.getState().sorting;
+  const selected = rows.map((row) => row.original);
+  const importable = selected.filter((m) => m.mode !== "derived");
+  const withData = selected.filter((m) => m.rows.length > 0);
   return (
     <section className="panel manage">
       <search className="management-tools" aria-label="指标筛选">
@@ -210,18 +227,33 @@ export function Management({
           )}
           共 {rows.length} 项
         </span>
-        <div className="management-exports">
-          <a href="/api/export?template=true" className="link">
-            <FileDown size={18} trigger="none" /> CSV 模板
-          </a>
-          {rows.length > 0 && (
-            <a className="link" href={download(rows.map((r) => r.original))}>
-              <Download size={18} trigger="none" /> 导出筛选结果
-            </a>
-          )}
-        </div>
+        {rows.length > 0 && (
+          <div className="management-exports">
+            {importable.length > 0 && (
+              <a
+                className="link"
+                href={
+                  "/api/export?template=true&ids=" +
+                  importable.map((m) => m.id).join(",")
+                }
+              >
+                <FileDown size={18} trigger="none" /> CSV 模板
+                <span className="muted">{importable.length} 项</span>
+              </a>
+            )}
+            {withData.length > 0 ? (
+              <a className="link" href={download(withData)}>
+                <Download size={18} trigger="none" /> 导出筛选结果
+                <span className="muted">{withData.length} 项</span>
+              </a>
+            ) : (
+              <span className="muted">暂无可导出记录</span>
+            )}
+          </div>
+        )}
       </search>
       <div
+        ref={scroll}
         className="metric-scroll"
         role="region"
         aria-label="指标列表"

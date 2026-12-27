@@ -231,13 +231,27 @@ class AppTests(unittest.TestCase):
                 "/api/import?commit=" + str(commit), content=text.encode()
             )
 
-        self.assertEqual(upload(False).json()[1]["action"], "保留公开值")
+        preview = upload(False).json()
+        self.assertEqual(preview[1]["action"], "新增")
+        self.assertIsNone(preview[1]["previous"])
+        self.assertEqual(preview[1]["public"], 4.3)
+        self.assertIsNone(preview[0]["public"])
         self.assertFalse(self.http.get("/api/series/US_ism").json()["rows"])
         self.assertEqual(upload(True).status_code, 200)
         storage.init()
         gdp = self.http.get("/api/series/US_gdp").json()
         self.assertEqual(gdp["imports"][0]["value"], 10)
         self.assertEqual(gdp["rows"][-1]["value"], 4.3)
+        self.assertEqual(upload(False).json()[1]["action"], "无变化")
+        updated = upload(False, content.replace(",10,,", ",0,,")).json()[1]
+        self.assertEqual(updated["action"], "更新")
+        self.assertEqual(updated["previous"], 10)
+        self.assertEqual(updated["public"], 4.3)
+        self.assertEqual(updated["value"], 0)
+        self.assertEqual(
+            upload(False, content.replace("test", "另一来源")).json()[1]["action"],
+            "更新",
+        )
         upload(True)
         upload(True, content.replace("50.3", "51.3"))
         out = self.http.get("/api/series/US_ism").json()
@@ -256,6 +270,89 @@ class AppTests(unittest.TestCase):
         self.assertEqual(
             self.http.get("/api/series/US_ism").json()["rows"][0]["value"], 51.3
         )
+
+    def test_import_refuses_stale_preview_atomically(self):
+        def post(csv_text, commit=False, etag=None):
+            return self.http.post(
+                "/api/import",
+                params={"commit": commit},
+                headers={"If-Match": etag} if etag else {},
+                content=csv_text.encode(),
+            )
+
+        original = "id,period,value,source,published\nUS_ism,2025-08,0,调查,2025-09-01"
+        self.assertEqual(post(original, True).status_code, 200)
+        batch = original + "\nUS_srv,2025-08,50,调查,2025-09-01"
+        preview = post(batch)
+        self.assertEqual(preview.json()[0]["action"], "无变化")
+        edited = original.replace("调查,2025-09-01", "修订,2025-09-02")
+        self.assertEqual(post(edited, True).status_code, 200)
+        stale = post(batch, True, preview.headers["ETag"])
+        self.assertEqual(stale.status_code, 412)
+        self.assertIn("重新选择文件", stale.json()["detail"])
+        self.assertFalse(self.http.get("/api/series/US_srv").json()["imports"])
+        current = self.http.get("/api/series/US_ism").json()["imports"][0]
+        self.assertEqual(current["source"], "修订")
+        fresh = post(batch)
+        first = fresh.json()[0]
+        self.assertEqual(first["previous_source"], "修订")
+        self.assertEqual(first["previous_published"], "2025-09-02")
+        self.assertEqual(first["previous"], 0)
+        self.assertEqual(post(batch, True, fresh.headers["ETag"]).status_code, 200)
+        self.assertEqual(post(batch).json()[1]["action"], "无变化")
+
+    def test_detail_exports(self):
+        def export(section, after=""):
+            response = self.http.get(
+                "/api/export",
+                params={"ids": "US_gdp", "after": after, "section": section},
+            )
+            self.assertEqual(response.status_code, 200)
+            return list(csv.DictReader(io.StringIO(response.text.lstrip("\ufeff"))))
+
+        with storage.connect() as db:
+            storage.save(
+                db, "US_gdp", [("2019-Q1", 0), ("2026-Q3", 1.2)], storage.now(), True
+            )
+            storage.save(
+                db, "US_gdp", [("2019-Q1", 2), ("2026-Q3", 0)], storage.now(), True
+            )
+        for section, value, manual in [
+            ("rows", 4.3, "0"),
+            ("imports", 0, "1"),
+            ("history", 1.2, "1"),
+        ]:
+            with self.subTest(section=section):
+                rows = export(section, "2026-07-01")
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["period"], "2026-Q3")
+                self.assertEqual(float(rows[0]["value"]), value)
+                self.assertEqual(rows[0]["manual"], manual)
+                self.assertEqual(rows[0]["id"], "US_gdp")
+                self.assertIn("2019-Q1", {r["period"] for r in export(section)})
+
+        empty = self.http.get("/api/export?ids=US_ism&section=history")
+        self.assertEqual(empty.status_code, 204)
+        self.assertNotIn("content-disposition", empty.headers)
+        self.assertEqual(self.http.get("/api/export?section=typo").status_code, 400)
+        template = self.http.get("/api/export?template=true&ids=US_ism,US_liquidity")
+        records = list(csv.DictReader(io.StringIO(template.text.lstrip("\ufeff"))))
+        self.assertEqual([r["id"] for r in records], ["US_ism"])
+
+    def test_import_error_messages(self):
+        for row, message in [
+            ("US_ism,2025-01,43%", "请填写数字"),
+            ("US_ism,2025-13,40", "统计期无效"),
+            ("US_ism,2025-01,40,2025-01-32", "发布日期无效"),
+        ]:
+            with self.subTest(row=row):
+                response = self.http.post(
+                    "/api/import",
+                    content=("id,period,value,published\n" + row).encode(),
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("第 2 行", response.json()["detail"])
+                self.assertIn(message, response.json()["detail"])
 
     def test_spread_and_export(self):
         with storage.connect() as db:
@@ -307,7 +404,10 @@ class AppTests(unittest.TestCase):
             while app.job["running"]:
                 time.sleep(0.01)
         data = storage.dashboard()
-        self.assertTrue(data["US_gdp"]["error"])
+        self.assertIn("请求超时", data["US_gdp"]["error"])
+        self.assertNotIn("TimeoutError", data["US_gdp"]["error"])
+        self.assertIn("检查网络", app.refresh_error(ConnectionError("offline")))
+        self.assertIn("数据格式异常", app.refresh_error(ValueError("bad parser")))
         self.assertEqual(data["US_gdp"]["rows"][-1][1], 4.3)
         self.assertEqual(data["EA_gdp"]["rows"][-1][1], 0.3)
         self.assertFalse(data["JP_gdp"]["error"])

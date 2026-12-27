@@ -135,15 +135,17 @@ export function InfoTip({ note }: { note: string }) {
 export function Years({
   value,
   change,
+  all = false,
 }: {
   value: number;
   change: (y: number) => void;
+  all?: boolean;
 }) {
   return (
-    <div className="segments track" role="group" aria-label="时间范围">
-      {[1, 3, 5].map((y) => (
+    <div className="segments" role="group" aria-label="时间范围">
+      {(all ? [1, 3, 5, 0] : [1, 3, 5]).map((y) => (
         <button key={y} aria-pressed={y === value} onClick={() => change(y)}>
-          {y}年
+          {y ? `${y}年` : "全部"}
         </button>
       ))}
     </div>
@@ -152,14 +154,15 @@ export function Years({
 
 export function Value({
   m,
+  value = last(m)?.[1],
   withUnit = true,
   animated = false,
 }: {
   m: Metric;
+  value?: number;
   withUnit?: boolean;
   animated?: boolean;
 }) {
-  const value = last(m)?.[1];
   if (value === undefined) return <>—</>;
   // Keep the full indicator grid lightweight. Only the chart legends and
   // headline policy rates need animated digits.
@@ -196,11 +199,28 @@ export function Value({
   );
 }
 
+export function rangeIssue(m: Metric, lower?: Metric) {
+  if (!lower) return "";
+  const low = last(lower);
+  const high = last(m);
+  if (!high) return "暂无上限数据";
+  if (!low) return "暂无下限数据";
+  return low[0] === high[0] ? "" : "上下限日期不一致";
+}
+
 export function LatestValue({ m, lower }: { m: Metric; lower?: Metric }) {
-  const low = lower && last(lower);
+  if (rangeIssue(m, lower)) {
+    const high = last(m);
+    return (
+      <>
+        {high ? "上限 " : ""}
+        <Value m={m} />
+      </>
+    );
+  }
   return (
     <>
-      {lower && low && low[0] === last(m)?.[0] && (
+      {lower && (
         <>
           <Value m={lower} withUnit={false} animated />–
         </>
@@ -213,14 +233,32 @@ export function LatestValue({ m, lower }: { m: Metric; lower?: Metric }) {
 export function Change({ m }: { m: Metric }) {
   const d = delta(m);
   if (!d) return <span className="muted">—</span>;
-  if (d.n === 0) return <span className="delta">持平</span>;
   const Icon = d.n > 0 ? ArrowUpRight : ArrowDownRight;
-  const label = "较上次观测 " + d.text + d.unit;
+  const direction = d.n > 0 ? "上升" : d.n < 0 ? "下降" : "持平";
+  const label =
+    "较 " + d.previous + " " + direction + (d.n ? d.text + d.unit : "");
   return (
-    <span className={"delta " + (d.n > 0 ? "plus" : "minus")} title={label}>
-      <Icon size={14} strokeWidth={2.4} trigger="none" />
+    <span
+      className={"delta " + (d.n > 0 ? "plus" : d.n < 0 ? "minus" : "")}
+      title={label}
+    >
       <span className="sr-only">{label}</span>
-      <span aria-hidden>{d.text.replace(/^[-+]/, "")}</span>
+      <span className="change-value" aria-hidden>
+        {d.n ? (
+          <>
+            <Icon size={14} strokeWidth={2.4} trigger="none" />
+            {d.text}
+            <span className="change-unit">{d.unit}</span>
+          </>
+        ) : (
+          "持平"
+        )}
+      </span>
+      {d.gap && (
+        <span className="change-period" aria-hidden>
+          较 {d.previous}
+        </span>
+      )}
     </span>
   );
 }
@@ -253,14 +291,36 @@ export function SearchBox({ q, set }: { q: string; set: (v: string) => void }) {
   );
 }
 
-export function matches(m: Metric, q: string) {
-  const text = [countries[m.region].name, m.name, m.id, m.desc, m.source]
-    .join(" ")
-    .toLowerCase()
-    .replaceAll(" ", "");
-  return q
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => text.includes(word));
+function searchScore(m: Metric, q: string) {
+  const query = q.trim().toLowerCase();
+  const id = m.id.toLowerCase();
+  if (query === id) return 1;
+  const words = query.split(/\s+/);
+  const name = m.name.toLowerCase().replaceAll(" ", "");
+  const region = countries[m.region].name;
+  const primary = [id, name, region + name, name + region];
+  if (words.every((word) => primary.some((field) => field.includes(word))))
+    return primary.includes(words.join("")) ? 0.95 : 0.8;
+  const secondary = [m.desc, m.source].map((text) =>
+    text.toLowerCase().replaceAll(" ", ""),
+  );
+  const fields = [...primary, ...secondary];
+  return words.every((word) => fields.some((field) => field.includes(word)))
+    ? 0.25
+    : 0;
+}
+
+export function searchMetrics(metrics: Metric[], q: string) {
+  if (!q.trim()) return metrics;
+  // A region in a methodological note is not the region of the series.
+  const words = q.trim().split(/\s+/);
+  const regions = Object.keys(countries).filter((r) =>
+    words.includes(countries[r].name),
+  );
+  return metrics
+    .filter((m) => !regions.length || regions.includes(m.region))
+    .map((metric) => ({ metric, score: searchScore(metric, q) }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map(({ metric }) => metric);
 }

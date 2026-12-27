@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Download from "kubai-icons-react/duotone/icons/download";
 import ExternalLink from "kubai-icons-react/line/icons/external-link";
 import Upload from "kubai-icons-react/duotone/icons/upload";
 import { Chart } from "./chart";
-import { Change, Flag, Modal, Years } from "./ui";
+import { Change, Flag, Modal, Value, Years } from "./ui";
 import {
   api,
   clock,
@@ -20,6 +20,14 @@ import {
   type Metric,
   type Metrics,
 } from "./data";
+import "./records.css";
+
+const sections = {
+  rows: "历史数据",
+  imports: "手动数据",
+  history: "修订前记录",
+};
+
 export function Indicator({
   m,
   ms,
@@ -31,10 +39,14 @@ export function Indicator({
   close: () => void;
   showImport: () => void;
 }) {
+  const v = last(m),
+    prev = m.rows.at(-2);
+  const summary = useRef<HTMLDivElement>(null);
   const [data, setData] = useState<Detail>(),
-    [year, setYear] = useState(5),
+    [year, setYear] = useState(() => (v && timestamp(v[0]) < since(5) ? 0 : 5)),
     [section, setSection] = useState<keyof Detail>("rows"),
     [more, setMore] = useState(30),
+    [attempt, setAttempt] = useState(0),
     [err, setErr] = useState("");
   useEffect(() => {
     let active = true;
@@ -50,9 +62,12 @@ export function Indicator({
     return () => {
       active = false;
     };
-  }, [m]);
-  const v = last(m),
-    prev = m.rows.at(-2);
+  }, [m, attempt]);
+  function changeYear(next: number) {
+    setYear(next);
+    setMore(30);
+  }
+  const range = year ? `近 ${year} 年` : "全部年份";
   const all = data?.[section] || [];
   const from = since(year);
   const rows = (section === "rows" ? all.toReversed() : all).filter(
@@ -73,9 +88,9 @@ export function Indicator({
       </div>
       <h2 className="detail-title">{m.name}</h2>
       <p className="note">{m.desc}</p>
-      {(m.error || err) && (
+      {m.error && (
         <p role="alert" className="warn">
-          {m.error || err}
+          {m.error}
         </p>
       )}
       {m.freshness?.stale && (
@@ -92,20 +107,27 @@ export function Indicator({
                 最新值 · {period(v[0])}
                 {v[2] ? " · 手动" : ""}
               </small>
-              <strong>{fmt(m, v[1])}</strong>
+              <strong>
+                <Value m={m} />
+              </strong>
             </div>
             <div>
               <small>前值 · {period(prev?.[0])}</small>
-              <strong>{fmt(m, prev?.[1])}</strong>
+              <strong>{prev ? <Value m={m} value={prev[1]} /> : "—"}</strong>
             </div>
             <div>
-              <small>变动{delta(m)?.unit ? " · " + delta(m)?.unit : ""}</small>
+              <small>较上次观测</small>
               <Change m={m} />
             </div>
+            {delta(m)?.explainRounding && (
+              <small className="rounding-note">
+                变动按未舍入的观测值计算，与显示值直接相减可能不同。
+              </small>
+            )}
           </div>
           <div className="flex flex-wrap gap-2 justify-between items-center">
             <h3>{m.id === "US_rate" ? "目标区间 · 虚线为下限" : "历史走势"}</h3>
-            <Years value={year} change={setYear} />
+            <Years value={year} change={changeYear} all />
           </div>
           <Chart series={series} years={year} detail={series.length === 1} />
         </>
@@ -191,7 +213,7 @@ export function Indicator({
       </dl>
       <div className="flex gap-3 items-center flex-wrap historyTabs">
         {(["rows", "imports", "history"] as const).map(
-          (key, i) =>
+          (key) =>
             (m.mode !== "derived" || key === "rows") && (
               <button
                 key={key}
@@ -201,7 +223,7 @@ export function Indicator({
                 }}
                 aria-pressed={section === key}
               >
-                {["历史数据", "手动数据", "修订前记录"][i]}
+                {sections[key]}
               </button>
             ),
         )}
@@ -210,17 +232,55 @@ export function Indicator({
             <Upload size={18} trigger="none" /> 导入
           </button>
         )}
-        {v && (
-          <a className="link" href={download(series, year)}>
-            <Download size={18} trigger="none" /> 导出
+        {rows.length > 0 && (
+          <a className="link" href={download([m], year, section)}>
+            <Download size={18} trigger="none" /> 导出{sections[section]}
+            <span className="sr-only">
+              ，{m.name}，{range}，{rows.length} 条
+            </span>
           </a>
         )}
       </div>
-      {!data && !err ? (
-        <p className="empty" role="status">
-          读取中…
-        </p>
-      ) : rows.length > 0 ? (
+      <div className="record-count" ref={summary} tabIndex={-1}>
+        {err ? (
+          <>
+            <span className="warn" role="alert">
+              明细读取失败。{err}
+            </span>
+            <button
+              className="link"
+              onClick={() => {
+                summary.current?.focus();
+                setAttempt(attempt + 1);
+              }}
+            >
+              重新读取明细
+            </button>
+          </>
+        ) : (
+          <span role="status">
+            {!data
+              ? "读取中…"
+              : rows.length > 0
+                ? `${range} · 共 ${rows.length} 条`
+                : all.length > 0
+                  ? `${range}暂无记录`
+                  : `暂无${sections[section]}`}
+          </span>
+        )}
+        {rows.length < all.length && (
+          <button
+            className="link"
+            onClick={() => {
+              summary.current?.focus();
+              changeYear(0);
+            }}
+          >
+            全部年份（{all.length} 条）
+          </button>
+        )}
+      </div>
+      {rows.length > 0 && (
         <div
           tabIndex={0}
           role="region"
@@ -229,16 +289,15 @@ export function Indicator({
         >
           <table>
             <caption className="sr-only">
-              {m.name} · 近 {year} 年
+              {m.name} · {sections[section]} · {range}
             </caption>
             <thead>
               <tr>
                 <th scope="col">统计期</th>
                 <th scope="col">数值</th>
                 <th scope="col">发布日期</th>
-                <th scope="col">
-                  {section === "history" ? "原入库时间" : "来源"}
-                </th>
+                <th scope="col">来源</th>
+                {section === "history" && <th scope="col">原入库时间</th>}
               </tr>
             </thead>
             <tbody>
@@ -248,9 +307,7 @@ export function Indicator({
                   <td>{fmt(m, r.value)}</td>
                   <td>{r.published || "—"}</td>
                   <td>
-                    {section === "history" ? (
-                      clock(r.stamp)
-                    ) : r.manual ? (
+                    {r.manual ? (
                       r.source
                     ) : m.mode === "derived" ? (
                       "本地计算"
@@ -267,13 +324,12 @@ export function Indicator({
                       "公开来源"
                     )}
                   </td>
+                  {section === "history" && <td>{clock(r.stamp)}</td>}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      ) : (
-        <p className="empty">此时段暂无记录</p>
       )}
       {rows.length > more && (
         <button className="link more" onClick={() => setMore(more + 100)}>

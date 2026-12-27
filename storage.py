@@ -40,14 +40,28 @@ def period_date(p, freq):
 def validate(k, p, value, pub=None):
     if k not in METRICS or k in DERIVED:
         raise ValueError("指标代码无效或属于计算项")
-    d = period_date(p, METRICS[k]["freq"])
-    if d > date.today() or (pub and date.fromisoformat(pub) > date.today()):
+    freq = METRICS[k]["freq"]
+    try:
+        d = period_date(p, freq)
+    except ValueError as e:
+        fmt = {"M": "YYYY-MM", "Q": "YYYY-Q1 至 YYYY-Q4", "A": "YYYY"}
+        raise ValueError(
+            f"统计期无效，请按 {fmt.get(freq, 'YYYY-MM-DD')} 填写"
+        ) from e
+    try:
+        published = date.fromisoformat(pub) if pub else None
+    except ValueError as e:
+        raise ValueError("发布日期无效，请按 YYYY-MM-DD 填写或留空") from e
+    if d > date.today() or (published and published > date.today()):
         raise ValueError("日期不能晚于今天")
     if k in {"US_fed", "US_tga"} and d.weekday() != 2:
         raise ValueError("美联储周度余额须用周三观测日期")
-    v = float(value)
+    try:
+        v = float(value)
+    except ValueError as e:
+        raise ValueError("数值无效，请填写数字，百分数不带 % 号") from e
     if not math.isfinite(v) or abs(v) > 1000000:
-        raise ValueError("数值无效")
+        raise ValueError("数值无效，请填写 -1000000 到 1000000 之间的数字")
     if (
         "PMI" in METRICS[k]["name"] or "失业率" in METRICS[k]["name"]
     ) and not 0 <= v <= 100:
@@ -162,6 +176,19 @@ def records(db, k, details=False):
     return (
         result if details else [[r["period"], r["value"], r["manual"]] for r in result]
     )
+
+
+def section_records(db, k, section):
+    """Share record selection between the detail tabs and their CSV exports."""
+    if section == "rows":
+        return records(db, k, True)
+    if section == "imports":
+        query = "SELECT * FROM obs WHERE id=? AND manual=1 ORDER BY period DESC"
+    elif section == "history":
+        query = "SELECT * FROM history WHERE id=? ORDER BY stamp DESC, rowid DESC"
+    else:
+        raise ValueError("未知记录类型")
+    return [dict(row) for row in db.execute(query, (k,))]
 
 
 # Observation age is independent of HTTP success and refresh timestamps.

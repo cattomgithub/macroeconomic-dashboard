@@ -68,7 +68,7 @@ export function Header({
   });
   const themeLabel = dark ? "浅色模式" : "深色模式";
   return (
-    <header>
+    <header data-overview={page === 0}>
       <a href="#content" className="skip">
         跳到主要内容
       </a>
@@ -94,7 +94,7 @@ export function Header({
         </nav>
         <div className="tools">
           <button
-            className="global-search glass"
+            className="global-search"
             onClick={search}
             aria-label={`搜索指标 ${shortcut}`}
             aria-keyshortcuts="Control+K Meta+K"
@@ -107,7 +107,7 @@ export function Header({
           <button
             aria-label={themeLabel}
             title={themeLabel}
-            className="icon glass"
+            className="icon theme-switch"
             onClick={toggle}
           >
             {dark ? (
@@ -200,12 +200,14 @@ function Refresh({
 export function PageHead({
   page,
   updated,
+  readFailed,
   job,
   refresh,
   upload,
 }: {
   page: number;
   updated: string;
+  readFailed: boolean;
   job: Job;
   refresh: (region: string) => void;
   upload: () => void;
@@ -219,7 +221,9 @@ export function PageHead({
       <div className="title-block">
         <h1>{title}</h1>
         <span className="updated">
-          <span className="local">本地运行</span>
+          <span className={readFailed ? "local warn" : "local"}>
+            {readFailed ? "读取失败，显示上次数据" : "本地数据"}
+          </span>
           <span>
             最近检查或导入{" "}
             <time dateTime={updated || undefined}>{clock(updated)}</time>
@@ -228,14 +232,18 @@ export function PageHead({
       </div>
       <div className="actions">
         {page === 2 ? (
-          <button className="btn glass" onClick={upload} aria-haspopup="dialog">
+          <button
+            className="btn secondary"
+            onClick={upload}
+            aria-haspopup="dialog"
+          >
             <Upload size={18} trigger="none" />
             导入 CSV
           </button>
         ) : (
-          <a className="btn glass" href="/api/export" title="导出全部数据">
+          <a className="btn secondary" href="/api/export">
             <Download size={18} trigger="none" />
-            导出数据
+            导出全部数据
           </a>
         )}
         <Refresh job={job} refresh={refresh} />

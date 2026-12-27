@@ -58,7 +58,14 @@ export type Detail = { rows: Entry[]; imports: Entry[]; history: Entry[] };
 export type Imported = Pick<
   Entry,
   "period" | "value" | "source" | "published"
-> & { id: string; action: string };
+> & {
+  id: string;
+  action: "新增" | "更新" | "无变化";
+  previous: number | null;
+  previous_source: string | null;
+  previous_published: string | null;
+  public: number | null;
+};
 export const freq: Record<string, string> = {
   D: "日度",
   W: "周度",
@@ -79,7 +86,7 @@ export const charts: ChartDefinition[] = [
     ids: ["US_yoy", "EA_yoy", "JP_yoy", "CN_gdp"],
   },
   {
-    name: "政策利率",
+    name: "政策利率与 LPR",
     note: "美国为目标区间上下限，中国为 1 年期贷款市场报价利率",
     ids: coreRegions.map((r) => r + "_rate"),
   },
@@ -147,11 +154,12 @@ export const charts: ChartDefinition[] = [
 
 // Series within a single economy need distinct labels, colours and marker shapes.
 const variants: Record<string, [string, number]> = {
-  EA_de_hicp: ["德国", 0],
-  EA_fr_hicp: ["法国", 1],
+  EA_10y: ["德国", 1],
+  EA_de_hicp: ["德国", 1],
+  EA_fr_hicp: ["法国", 0],
   EA_it_hicp: ["意大利", 2],
   EA_es_hicp: ["西班牙", 3],
-  EA_fr: ["法国", 1],
+  EA_fr: ["法国", 0],
   EA_it: ["意大利", 2],
   EA_es: ["西班牙", 3],
   US_spread: ["10Y − 2Y", 0],
@@ -167,14 +175,13 @@ const variants: Record<string, [string, number]> = {
   JP_cash: ["名义工资", 0],
   JP_real_wage: ["实际工资", 2],
 };
-export function seriesStyle(m: Metric, chart?: ChartDefinition) {
-  const variant =
-    m.id === "EA_10y" && chart?.ids.includes("EA_fr")
-      ? (["德国", 0] as const)
-      : variants[m.id];
+export function seriesStyle(m: Metric) {
+  const variant = variants[m.id];
   const color = variant ? coreRegions[variant[1]] : m.region;
   const name =
-    variant?.[0] ?? (m.id === "EA_10y" ? "德国" : countries[m.region].name);
+    m.id === "CN_rate"
+      ? "中国 LPR"
+      : (variant?.[0] ?? countries[m.region].name);
   return { name, color, symbol: countries[color].symbol };
 }
 
@@ -209,6 +216,7 @@ export function timestamp(p: string) {
   return Date.parse(p);
 }
 export function since(years: number) {
+  if (years === 0) return -Infinity;
   const now = new Date();
   return Date.UTC(now.getFullYear() - years, now.getMonth(), 1);
 }
@@ -216,18 +224,18 @@ export const isAuction = (m: Metric) =>
   m.id === "CN_repo7" || m.id === "CN_repo_on";
 export const policyStep = (m: Metric) =>
   m.group === 3 && !m.id.startsWith("CN_dr") && !isAuction(m);
+function gapLimit(m: Metric) {
+  return ({ D: 12, W: 9, M: 32, Q: 94, A: 367 }[m.freq] ?? 99) * 86400000;
+}
 export function points(m: Metric, years: number) {
   const from = since(years);
   const result: [number, number | null][] = [];
-  const maxDays = isAuction(m)
-    ? 1
-    : { D: 12, W: 9, M: 32, Q: 94, A: 367 }[m.freq] || 99;
+  const maxGap = isAuction(m) ? 86400000 : gapLimit(m);
   let prev = 0;
   for (const [p, v] of m.rows) {
     const t = timestamp(p);
     if (t < from) continue;
-    if (prev && t - prev > maxDays * 86400000)
-      result.push([(prev + t) / 2, null]);
+    if (prev && t - prev > maxGap) result.push([(prev + t) / 2, null]);
     result.push([t, v]);
     prev = t;
   }
@@ -240,15 +248,35 @@ export function delta(m: Metric) {
   const bp =
     (m.group === 3 || m.group === 4 || m.id === "US_mortgage") &&
     m.unit === "%";
-  const d = +(+a[1].toFixed(m.digits) - +b[1].toFixed(m.digits)).toFixed(
-    m.digits,
-  );
+  // Storage preserves eight decimal places. Subtract before rounding once,
+  // keeping the direction even when the change is below display precision.
+  const difference = (v: number, prev: number) =>
+    Math.round(v * 1e8) - Math.round(prev * 1e8);
+  const d = difference(a[1], b[1]);
+  const digits = bp ? Math.max(0, m.digits - 2) : m.digits;
+  const scale = 10 ** digits;
+  const roundChange = (raw: number) =>
+    (Math.sign(raw) *
+      Math.round(Math.abs(raw) / 10 ** ((bp ? 6 : 8) - digits))) /
+    scale;
+  const magnitude = Math.abs(roundChange(d));
+  const text =
+    d && !magnitude
+      ? "<" + (1 / scale).toFixed(digits)
+      : bp
+        ? String(magnitude)
+        : magnitude.toFixed(digits);
   return {
-    n: d,
-    text:
-      (d > 0 ? "+" : "") +
-      (bp ? +(d * 100).toFixed(2) + "bp" : d.toFixed(m.digits)),
-    unit: m.unit === "%" && !bp ? "个百分点" : bp ? "" : m.unit,
+    n: d / 1e8,
+    explainRounding:
+      !!d &&
+      (!magnitude ||
+        roundChange(d) !==
+          roundChange(difference(+fmt(m, a[1], false), +fmt(m, b[1], false)))),
+    text,
+    unit: bp ? "bp" : m.unit === "%" ? "个百分点" : m.unit,
+    previous: period(b[0]),
+    gap: timestamp(a[0]) - timestamp(b[0]) > gapLimit(m),
   };
 }
 export const status = (m: Metric) =>
@@ -267,23 +295,44 @@ export const status = (m: Metric) =>
             : m.mode === "derived"
               ? "计算值"
               : "已获取";
-export async function api<T>(path: string, body?: string): Promise<T> {
+export async function api<T>(
+  path: string,
+  body?: string,
+  options?: { ifMatch?: string; onResponse?: (response: Response) => void },
+): Promise<T> {
   const r = await fetch(
     "/api/" + path,
     body === undefined
       ? {}
-      : { method: "POST", headers: { "X-Macro": "local" }, body },
-  );
+      : {
+          method: "POST",
+          headers: {
+            "X-Macro": "local",
+            ...(options?.ifMatch && { "If-Match": options.ifMatch }),
+          },
+          body,
+        },
+  ).catch(() => {
+    throw new Error("无法连接本地服务，请检查服务后重试。");
+  });
+  options?.onResponse?.(r);
   if (!r.ok)
     throw new Error(
       (await r.json().catch(() => ({}))).detail || "请求未成功，请检查本地服务",
     );
-  return r.json();
+  return r.json().catch(() => {
+    throw new Error("无法读取服务返回的数据，请重试。");
+  });
 }
-export function download(items: Metric[], years?: number) {
+export function download(
+  items: Metric[],
+  years?: number,
+  section: keyof Detail = "rows",
+) {
   return (
     "/api/export?ids=" +
     items.map((m) => m.id).join(",") +
+    (section === "rows" ? "" : "&section=" + section) +
     (years ? "&after=" + new Date(since(years)).toISOString().slice(0, 10) : "")
   );
 }

@@ -11,7 +11,6 @@ import { CanvasRenderer } from "echarts/renderers";
 import {
   isAuction,
   policyStep,
-  charts,
   seriesStyle,
   countries,
   points,
@@ -32,12 +31,10 @@ export default function TrendChart({
   series,
   years,
   detail = false,
-  definition,
 }: {
   series: Metric[];
   years: number;
   detail?: boolean;
-  definition?: (typeof charts)[number];
 }) {
   const el = useRef<HTMLDivElement>(null);
   const theme = useContext(ThemeContext);
@@ -50,7 +47,7 @@ export default function TrendChart({
       grid = style.getPropertyValue("--grid");
     const unit = series[0]?.unit;
     const lines = series.map((m, i) => {
-      const variant = seriesStyle(m, definition);
+      const variant = seriesStyle(m);
       const color = style
         .getPropertyValue("--" + (detail ? m.region : variant.color))
         .trim();
@@ -97,15 +94,14 @@ export default function TrendChart({
         },
         emphasis: { focus: "series" },
         sampling: "lttb",
-        areaStyle:
-          detail || (m.region === "US" && m.group !== 3)
-            ? {
-                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                  { offset: 0, color: color + (detail ? "42" : "24") },
-                  { offset: 1, color: color + "00" },
-                ]),
-              }
-            : undefined,
+        areaStyle: detail
+          ? {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: color + "24" },
+                { offset: 1, color: color + "00" },
+              ]),
+            }
+          : undefined,
         markLine:
           mark === null
             ? undefined
@@ -120,11 +116,14 @@ export default function TrendChart({
         },
       };
     });
+    const end = years
+      ? Date.now()
+      : Math.max(...lines.map((l) => l.data.at(-1)?.[0] ?? -Infinity));
     const start = Math.min(
       ...lines.map((l) => l.data[0]?.[0] ?? Infinity),
-      Date.now() - 30 * 86400000,
+      end - 30 * 86400000,
     );
-    const short = Date.now() - start < 180 * 86400000;
+    const short = end - start < 180 * 86400000;
     function dismiss(event: KeyboardEvent) {
       if (event.key !== "Escape" || !el.current?.matches(":hover")) return;
       const tip = el.current.querySelector<HTMLElement>(".chart-tooltip");
@@ -194,7 +193,7 @@ export default function TrendChart({
       xAxis: {
         type: "time",
         min: Math.max(since(years), start),
-        max: Date.now(),
+        max: end,
         axisLine: { show: false },
         axisTick: { show: false },
         splitNumber: el.current.clientWidth < 550 ? 4 : 8,
@@ -250,7 +249,7 @@ export default function TrendChart({
       obs.disconnect();
       chart.dispose();
     };
-  }, [series, years, detail, empty, theme, definition]);
+  }, [series, years, detail, empty, theme]);
   return empty ? (
     <div className="empty chart">所选时段暂无数据</div>
   ) : (
@@ -260,9 +259,7 @@ export default function TrendChart({
       role="img"
       aria-label={
         series.map((m) => countries[m.region].name + m.name).join("、") +
-        "近" +
-        years +
-        "年趋势"
+        (years ? `近${years}年趋势` : "全部年份趋势")
       }
     />
   );

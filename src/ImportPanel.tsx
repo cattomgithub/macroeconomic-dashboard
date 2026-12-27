@@ -1,16 +1,20 @@
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import FileUp from "kubai-icons-react/duotone/icons/file-up";
 import FileDown from "kubai-icons-react/duotone/icons/file-down";
 import { ErrorCode, useDropzone } from "react-dropzone";
 import { api, countries, type Imported, type Metrics } from "./data";
 import { Modal } from "./ui";
 import "./management.css";
+import "./records.css";
 
-type Preview = { name: string; csv: string; rows: Imported[] };
+type Preview = { name: string; csv: string; rows: Imported[]; etag: string };
 const batchSize = 50;
 
 async function readCsv(file: File) {
-  const bytes = await file.arrayBuffer();
+  const bytes = await file.arrayBuffer().catch(() => {
+    throw new Error("无法读取文件，请重新选择。");
+  });
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
@@ -32,6 +36,13 @@ export function ImportPanel({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const errorId = useId();
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const { getRootProps, getInputProps, isDragActive, isProcessing } =
     useDropzone({
       accept: { "text/csv": [".csv"] },
@@ -64,8 +75,15 @@ export function ImportPanel({
         setBusy(true);
         try {
           const csv = await readCsv(file);
-          const rows = await api<Imported[]>("import?commit=false", csv);
-          setPreview({ name: file.name, csv, rows });
+          let etag = "";
+          const rows = await api<Imported[]>("import?commit=false", csv, {
+            onResponse: (response) => {
+              etag = response.headers.get("ETag") ?? "";
+            },
+          });
+          if (!etag)
+            throw new Error("无法确认预览版本，请重启本地服务后重试。");
+          setPreview({ name: file.name, csv, rows, etag });
           setVisible(batchSize);
         } catch (e) {
           setError(e instanceof Error ? e.message : "预览失败，请检查文件。");
@@ -75,17 +93,37 @@ export function ImportPanel({
       },
     });
 
+  const rows = preview?.rows ?? [];
+  const added = rows.filter((r) => r.action === "新增").length;
+  const updated = rows.filter((r) => r.action === "更新").length;
+  const unchanged = rows.length - added - updated;
+  const publicCount = rows.filter((r) => r.public !== null).length;
+  const changes = added + updated;
+
   async function save() {
-    if (!preview || busy || isProcessing) return;
+    if (!preview || !changes || busy || isProcessing) return;
     setBusy(true);
     setError("");
     try {
-      await api("import?commit=true", preview.csv);
+      await api("import?commit=true", preview.csv, {
+        ifMatch: preview.etag,
+        onResponse: (response) => {
+          if (mounted.current && response.status === 412) setPreview(undefined);
+        },
+      });
       complete();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "保存失败，请重试。");
+      const reason = e instanceof Error ? e.message : "请稍后重试。";
+      if (mounted.current) setError("无法保存手动数据。" + reason);
+      else {
+        // A later native dialog may temporarily obscure the global notification.
+        toast.error("无法保存 " + preview.name, {
+          description: reason,
+          duration: Infinity,
+        });
+      }
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
 
@@ -112,6 +150,7 @@ export function ImportPanel({
         <button
           {...getRootProps({ role: "button" })}
           type="button"
+          disabled={busy || isProcessing}
           className="csv-drop"
           data-dragging={isDragActive}
           aria-describedby={error ? errorId : undefined}
@@ -135,13 +174,15 @@ export function ImportPanel({
             <FileDown size={18} trigger="none" /> 下载模板
           </a>
         </div>
-        <p id={errorId} role="alert" className="warn">
-          {error}
-        </p>
+        {!preview && (
+          <p id={errorId} role="alert" className="warn">
+            {error}
+          </p>
+        )}
         <p role="status" className="csv-progress">
           {busy || isProcessing
             ? busy && preview
-              ? "正在保存…"
+              ? "正在保存，关闭窗口后仍会继续。"
               : "正在校验文件…"
             : preview && `${preview.name} · 预览 ${preview.rows.length} 条记录`}
         </p>
@@ -157,10 +198,10 @@ export function ImportPanel({
                 <caption className="sr-only">待导入的记录和处理方式</caption>
                 <thead>
                   <tr>
-                    <th scope="col">指标</th>
-                    <th scope="col">统计期</th>
-                    <th scope="col">数值</th>
-                    <th scope="col">处理方式</th>
+                    <th scope="col">指标与统计期</th>
+                    <th scope="col">手动值</th>
+                    <th scope="col">写入操作</th>
+                    <th scope="col">优先展示</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -168,10 +209,41 @@ export function ImportPanel({
                     <tr key={r.id + r.period}>
                       <th scope="row">
                         {countries[ms[r.id].region].name} · {ms[r.id].name}
+                        <small>
+                          {r.period} · {ms[r.id].unit}
+                        </small>
+                        {r.action === "更新" &&
+                          r.previous_source !== r.source && (
+                            <small className="csv-change">
+                              原来源 {r.previous_source || "未填写"}
+                              <br />
+                              新来源 {r.source || "未填写"}
+                            </small>
+                          )}
+                        {r.action === "更新" &&
+                          r.previous_published !== r.published && (
+                            <small className="csv-change">
+                              原发布日期 {r.previous_published || "未填写"}
+                              <br />
+                              新发布日期 {r.published || "未填写"}
+                            </small>
+                          )}
                       </th>
-                      <td>{r.period}</td>
-                      <td>{r.value}</td>
-                      <td>{r.action}</td>
+                      <td>
+                        {r.value}
+                        {r.action === "更新" && r.previous !== r.value && (
+                          <small>原值 {r.previous}</small>
+                        )}
+                      </td>
+                      <td>
+                        {r.action}
+                        {r.action === "更新" && r.previous === r.value && (
+                          <small>数值不变</small>
+                        )}
+                      </td>
+                      <td>
+                        {r.public !== null ? `公开值 ${r.public}` : "手动值"}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -186,16 +258,28 @@ export function ImportPanel({
                 </button>
               )}
             </div>
-            <p className="note">
-              相同统计期优先展示公开值，手动值单独保存。确认后将写入文件内全部有效记录。
+            <div className="import-summary">
+              <p>
+                手动数据新增 {added} 条，更新 {updated} 条
+                {unchanged > 0 && `，跳过 ${unchanged} 条未变记录`}。
+              </p>
+              {publicCount > 0 && (
+                <p>其中 {publicCount} 条已有公开值，导入后仍优先展示公开值。</p>
+              )}
+              {updated > 0 && <p>旧值可在「修订前记录」查看。</p>}
+            </div>
+            <p id={errorId} role="alert" className="warn">
+              {error}
             </p>
-            <button
-              type="submit"
-              className="btn primary"
-              disabled={busy || isProcessing}
-            >
-              确认导入 {preview.rows.length} 条记录
-            </button>
+            {changes > 0 && (
+              <button
+                type="submit"
+                className="btn primary"
+                disabled={busy || isProcessing}
+              >
+                确认导入 {changes} 条手动记录
+              </button>
+            )}
           </>
         )}
       </form>

@@ -5,7 +5,8 @@ const windows = process.platform === "win32";
 const venv = windows ? ".venv/Scripts/python.exe" : ".venv/bin/python";
 const python = existsSync(venv) ? venv : windows ? "py -3" : "python3";
 const firefox = process.env.PLAYWRIGHT_BROWSER === "firefox";
-const port = 18765;
+// Keep browser runs independent, including their disposable databases.
+const port = firefox ? 18767 : 18765;
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
