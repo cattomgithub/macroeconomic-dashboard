@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:macos": "python3 scripts/macos/build.py",
     "test:ui": "playwright test"
   },
   "dependencies": {

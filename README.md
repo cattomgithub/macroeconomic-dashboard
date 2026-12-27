@@ -26,6 +26,10 @@
 
 ## 快速开始
 
+**Apple 芯片 Mac**　收到 `MacroScope-版本号-macOS-arm64.zip` 后，完整解压并打开 `MacroScope.app`，无需另装 Python 或 Node.js。要从源码创建这个包，可运行 `npm run build:macos`。详见[构建环境、签名和验证步骤](docs/macos.md)。
+
+### 通用版与源码
+
 准备 [Python 3.10+](https://www.python.org/downloads/)（含 `pip` 和 `venv`）。
 
 **使用已构建的压缩包**　完整解压到可写目录，确认其中有 `dist/index.html`。Windows 双击 `start.bat`，macOS 或 Linux 在该目录运行 `python3 start.py`，无需安装 Node.js。

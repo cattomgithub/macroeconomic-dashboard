@@ -1,0 +1,22 @@
+MacroScope {version}    macOS 11 或更新版本 · Apple 芯片
+
+1. 双击 ZIP 完整解压。建议把 MacroScope.app 拖入“应用程序”文件夹，双击启动。
+2. 启动后会自动在默认浏览器中打开看板。若未打开，请在应用窗口点击“打开看板”或复制窗口中的本机地址到浏览器。
+3. 关闭浏览器标签页后，应用仍在运行。回到应用窗口可重新打开看板。点击“退出”或在应用中按 ⌘Q 可停止服务。
+
+免安装运行环境
+应用包含 Python、运行依赖、已编译的前端和内置快照。无需另装 Python 或 Node.js。可离线查阅已有数据。刷新指标和访问外部来源需要联网。
+服务仅在 127.0.0.1 上监听，默认端口 8765。端口忙时会自动改用其他空闲端口，请以应用窗口显示的地址为准。
+
+本地数据与升级
+首次启动会创建 ~/Library/Application Support/MacroScope/macro.sqlite，后续启动会保留手动数据。点击“数据文件夹”即可进入该目录。
+备份前请先退出 MacroScope。旧版项目目录中的数据库不会被自动迁移。若需迁移，请先退出两版程序并分别备份，再将旧版 macro.sqlite 复制到上述目录，切勿直接覆盖需要保留的文件。
+启动日志在 ~/Library/Logs/MacroScope/startup.log。
+
+系统验证
+此包使用本地临时签名（ad-hoc），未使用 Apple Developer ID 签名或经过 Apple 公证。
+macOS 可能提示无法验证开发者。请先确认下载来源和文件完整性。若系统限制运行，请按照 Apple 官方说明和所在组织的安全要求处理。
+
+软件许可
+在 Finder 中右键点击应用并选择“显示包内容”。前端许可见 Contents/Resources/THIRD-PARTY-NOTICES.txt 及 dashboard/dist 内的许可文件。
+Python 及其依赖许可位于 Contents/Resources/runtime/lib/python3.12 与 site-packages 中。版本清单见 Contents/Resources/runtime-versions.txt。

@@ -1,0 +1,8 @@
+# Build host tools only. Never copied into MacroScope.app.
+resvg-py==0.6.0 \
+    --hash=sha256:d0cffa1bc81438aeff8eaf78292440bbbe73636eac70f66e789757134ddd21fe \
+    --hash=sha256:5bc14e53f235850893796c1c25d1c0077168f067c53ff2a2349393a98ccf2a47 \
+    --hash=sha256:2ebfb345dc9649744a9a5610dc14e7036cbd61ef08ff7ec6d8fa49b41cdaed41 \
+    --hash=sha256:73509a1a2dfefb50751c4c192163ddceb56bbd6bc791ed6a8ca0c0108d2ad38e
+ziglang==0.14.1 ; sys_platform == "linux" \
+    --hash=sha256:6eb9d4d759b292c83810dbee2e9e8e3fbfbf01d864e6e9811bae711fd74e1c2f
