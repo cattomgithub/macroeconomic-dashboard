@@ -2,12 +2,16 @@ import us from "flag-icons/flags/4x3/us.svg";
 import eu from "flag-icons/flags/4x3/eu.svg";
 import jp from "flag-icons/flags/4x3/jp.svg";
 import cn from "flag-icons/flags/4x3/cn.svg";
+import gb from "flag-icons/flags/4x3/gb.svg";
 
-export const regions = ["US", "EA", "JP", "CN"];
+export const coreRegions = ["US", "EA", "JP", "CN"];
+export const regions = [...coreRegions, "GB", "GL"];
 export const countries: Record<
   string,
   { name: string; flag: string; symbol: string; rate: string }
 > = {
+  GL: { name: "跨市场", flag: "", symbol: "circle", rate: "" },
+  GB: { name: "英国", flag: gb, symbol: "rect", rate: "英国央行基准利率" },
   US: { name: "美国", flag: us, symbol: "circle", rate: "联邦基金目标区间" },
   EA: { name: "欧元区", flag: eu, symbol: "rect", rate: "存款便利利率" },
   JP: { name: "日本", flag: jp, symbol: "triangle", rate: "隔夜拆借目标利率" },
@@ -21,6 +25,8 @@ export type Metric = {
   region: string;
   url: string | null;
   rows: Row[];
+  inputs: string[];
+  freshness: { days: number; limit: number; stale: boolean } | null;
   error: string | null;
   mode: string;
   freq: string;
@@ -37,6 +43,7 @@ export type Job = {
   done: number;
   total: number;
   errors: Record<string, string>;
+  unquoted?: string[];
 };
 export type Snapshot = { metrics: Metrics; groups: string[]; job: Job };
 export type Entry = {
@@ -54,47 +61,123 @@ export type Imported = Pick<
 > & { id: string; action: string };
 export const freq: Record<string, string> = {
   D: "日度",
+  W: "周度",
   M: "月度",
   Q: "季度",
   A: "年度",
 };
-export const charts = [
-  { name: "通胀走势", note: "整体 CPI 同比，欧元区采用 HICP 同比", key: "cpi" },
+type ChartDefinition = { name: string; note: string; ids: string[] };
+export const charts: ChartDefinition[] = [
+  {
+    name: "通胀走势",
+    note: "整体 CPI 同比，欧元区采用 HICP 同比",
+    ids: coreRegions.map((r) => r + "_cpi"),
+  },
   {
     name: "实际 GDP 同比",
-    note: "各经济体实际 GDP 同比增速，美欧采用季调序列",
-    key: "yoy",
+    note: "各经济体实际 GDP 同比增速，美欧使用季调序列",
+    ids: ["US_yoy", "EA_yoy", "JP_yoy", "CN_gdp"],
   },
   {
     name: "政策利率",
     note: "美国为目标区间上下限，中国为 1 年期贷款市场报价利率",
-    key: "rate",
+    ids: coreRegions.map((r) => r + "_rate"),
   },
   {
     name: "10 年期国债收益率",
     note: "德国为 ECB 月均值，其余为交易日收益率",
-    key: "10y",
+    ids: coreRegions.map((r) => r + "_10y"),
   },
   {
     name: "美债期限利差",
-    note: "美国 10 年期减 2 年期，同一交易日",
-    key: "spread",
+    note: "同一交易日的美国 10 年期国债收益率减去 2 年期或 3 个月期收益率",
+    ids: ["US_spread", "US_spread3m"],
   },
   {
     name: "意德国债利差",
     note: "意大利减德国，10 年期月均收益率之差",
-    key: "spread",
+    ids: ["EA_spread"],
+  },
+  {
+    name: "美元净流动性",
+    note: "美联储总资产 − TGA − ON RRP，取共同周三余额，单位为十亿美元",
+    ids: ["US_liquidity"],
+  },
+  {
+    name: "欧洲四国国债收益率",
+    note: "德国、法国、意大利和西班牙约 10 年期国债月均收益率，ECB 收敛口径",
+    ids: ["EA_10y", "EA_fr", "EA_it", "EA_es"],
+  },
+  {
+    name: "欧洲四国 HICP 同比",
+    note: "德国、法国、意大利和西班牙调和消费者物价指数同比",
+    ids: ["EA_de_hicp", "EA_fr_hicp", "EA_it_hicp", "EA_es_hicp"],
+  },
+  {
+    name: "欧洲主权利差",
+    note: "意大利或法国减德国，10 年期国债月均收益率之差",
+    ids: ["EA_spread", "EA_fr_spread"],
+  },
+  {
+    name: "跨市场国债利差",
+    note: "中美为中国减美国，美日为美国减日本，10 年期收益率按共同交易日计算",
+    ids: ["GL_cn_us", "GL_us_jp"],
+  },
+  {
+    name: "M1 − M2 剪刀差",
+    note: "中国 M1 与 M2 同比增速之差，单位为百分点。2025 年 1 月起 M1 口径调整",
+    ids: ["CN_m1_m2"],
+  },
+  {
+    name: "日本工资同比",
+    note: "每月勤劳统计，雇用 5 人及以上单位",
+    ids: ["JP_cash", "JP_real_wage"],
+  },
+  {
+    name: "中国短端利率",
+    note: "央行逆回购按实际操作日列示，DR001 与 DR007 为存款类机构成交加权利率。各期限缺失时不沿用前值",
+    ids: ["CN_repo7", "CN_repo_on", "CN_dr1", "CN_dr7"],
+  },
+  {
+    name: "铜金比",
+    note: "每吨铜对应的金衡盎司数，取世界银行月均价",
+    ids: ["GL_copper_gold"],
   },
 ];
-export function chartSeries(ms: Metrics, i: number, regions: string[]) {
-  return regions
-    .filter((r) => i < 4 || r === (i === 4 ? "US" : "EA"))
-    .flatMap((r) =>
-      i === 2 && r === "US"
-        ? [ms.US_rate, ms.US_low]
-        : [ms[r + "_" + (i === 1 && r === "CN" ? "gdp" : charts[i].key)]],
-    );
+
+// Series within a single economy need distinct labels, colours and marker shapes.
+const variants: Record<string, [string, number]> = {
+  EA_de_hicp: ["德国", 0],
+  EA_fr_hicp: ["法国", 1],
+  EA_it_hicp: ["意大利", 2],
+  EA_es_hicp: ["西班牙", 3],
+  EA_fr: ["法国", 1],
+  EA_it: ["意大利", 2],
+  EA_es: ["西班牙", 3],
+  US_spread: ["10Y − 2Y", 0],
+  US_spread3m: ["10Y − 3M", 1],
+  EA_spread: ["意德", 2],
+  EA_fr_spread: ["法德", 1],
+  GL_cn_us: ["中美", 3],
+  GL_us_jp: ["美日", 0],
+  CN_repo7: ["7 天逆回购", 0],
+  CN_repo_on: ["隔夜逆回购", 1],
+  CN_dr1: ["DR001", 2],
+  CN_dr7: ["DR007", 3],
+  JP_cash: ["名义工资", 0],
+  JP_real_wage: ["实际工资", 2],
+};
+export function seriesStyle(m: Metric, chart?: ChartDefinition) {
+  const variant =
+    m.id === "EA_10y" && chart?.ids.includes("EA_fr")
+      ? (["德国", 0] as const)
+      : variants[m.id];
+  const color = variant ? coreRegions[variant[1]] : m.region;
+  const name =
+    variant?.[0] ?? (m.id === "EA_10y" ? "德国" : countries[m.region].name);
+  return { name, color, symbol: countries[color].symbol };
 }
+
 export const fmt = (m: Metric, v: number | undefined, unit = true) =>
   v === undefined
     ? "—"
@@ -129,17 +212,21 @@ export function since(years: number) {
   const now = new Date();
   return Date.UTC(now.getFullYear() - years, now.getMonth(), 1);
 }
+export const isAuction = (m: Metric) =>
+  m.id === "CN_repo7" || m.id === "CN_repo_on";
+export const policyStep = (m: Metric) =>
+  m.group === 3 && !m.id.startsWith("CN_dr") && !isAuction(m);
 export function points(m: Metric, years: number) {
   const from = since(years);
   const result: [number, number | null][] = [];
+  const maxDays = isAuction(m)
+    ? 1
+    : { D: 12, W: 9, M: 32, Q: 94, A: 367 }[m.freq] || 99;
   let prev = 0;
   for (const [p, v] of m.rows) {
     const t = timestamp(p);
     if (t < from) continue;
-    if (
-      prev &&
-      t - prev > ({ D: 12, M: 32, Q: 94, A: 367 }[m.freq] || 99) * 86400000
-    )
+    if (prev && t - prev > maxDays * 86400000)
       result.push([(prev + t) / 2, null]);
     result.push([t, v]);
     prev = t;
@@ -150,7 +237,9 @@ export function delta(m: Metric) {
   const a = last(m),
     b = m.rows.at(-2);
   if (!a || !b) return null;
-  const bp = (m.group === 3 || m.group === 4) && m.unit === "%";
+  const bp =
+    (m.group === 3 || m.group === 4 || m.id === "US_mortgage") &&
+    m.unit === "%";
   const d = +(+a[1].toFixed(m.digits) - +b[1].toFixed(m.digits)).toFixed(
     m.digits,
   );
@@ -171,11 +260,13 @@ export const status = (m: Metric) =>
         ? m.mode === "manual"
           ? "待导入"
           : "暂无数据"
-        : last(m)?.[2]
-          ? "手动导入"
-          : m.mode === "derived"
-            ? "计算值"
-            : "已获取";
+        : m.freshness?.stale
+          ? "数据滞后"
+          : last(m)?.[2]
+            ? "手动导入"
+            : m.mode === "derived"
+              ? "计算值"
+              : "已获取";
 export async function api<T>(path: string, body?: string): Promise<T> {
   const r = await fetch(
     "/api/" + path,

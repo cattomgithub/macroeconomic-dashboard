@@ -16,12 +16,17 @@ import {
 import NumberFlow from "@number-flow/react";
 import ArrowDownRight from "kubai-icons-react/line/icons/arrow-down-right";
 import ArrowUpRight from "kubai-icons-react/line/icons/arrow-up-right";
+import Globe from "kubai-icons-react/duotone/icons/globe";
 import Info from "kubai-icons-react/line/icons/info";
 import Search from "kubai-icons-react/line/icons/search";
 import X from "kubai-icons-react/line/icons/x";
 import { countries, delta, fmt, last, type Metric } from "./data";
 
 export function Flag({ r }: { r: string }) {
+  if (r === "GL")
+    return (
+      <Globe className="market-icon" aria-hidden size={22} trigger="none" />
+    );
   return (
     <img
       className="flag"
@@ -148,13 +153,25 @@ export function Years({
 export function Value({
   m,
   withUnit = true,
+  animated = false,
 }: {
   m: Metric;
   withUnit?: boolean;
+  animated?: boolean;
 }) {
   const value = last(m)?.[1];
   if (value === undefined) return <>—</>;
-  // Match the displayed precision and rounding of CSV detail values.
+  // Keep the full indicator grid lightweight. Only the chart legends and
+  // headline policy rates need animated digits.
+  const suffix = withUnit && m.unit !== "点" && m.unit !== "%";
+  if (!animated) {
+    return (
+      <>
+        {fmt(m, value, withUnit && !suffix)}
+        {suffix && <span className="value-unit">{m.unit}</span>}
+      </>
+    );
+  }
   return (
     <>
       <span className="sr-only">{fmt(m, value, withUnit)}</span>
@@ -168,8 +185,13 @@ export function Value({
           maximumFractionDigits: m.digits,
           useGrouping: false,
         }}
-        suffix={withUnit && m.unit !== "点" ? m.unit : ""}
+        suffix={withUnit && m.unit === "%" ? "%" : ""}
       />
+      {suffix && (
+        <span className="value-unit" aria-hidden>
+          {m.unit}
+        </span>
+      )}
     </>
   );
 }
@@ -180,10 +202,10 @@ export function LatestValue({ m, lower }: { m: Metric; lower?: Metric }) {
     <>
       {lower && low && low[0] === last(m)?.[0] && (
         <>
-          <Value m={lower} withUnit={false} />–
+          <Value m={lower} withUnit={false} animated />–
         </>
       )}
-      <Value m={m} />
+      <Value m={m} animated />
     </>
   );
 }

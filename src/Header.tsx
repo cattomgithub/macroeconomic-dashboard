@@ -221,7 +221,8 @@ export function PageHead({
         <span className="updated">
           <span className="local">本地运行</span>
           <span>
-            更新于 <time dateTime={updated || undefined}>{clock(updated)}</time>
+            最近检查或导入{" "}
+            <time dateTime={updated || undefined}>{clock(updated)}</time>
           </span>
         </span>
       </div>

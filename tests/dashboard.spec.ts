@@ -290,3 +290,96 @@ test("放大文字到 200% 时政策利率完整显示，不撑宽总览", async
     ).toBeLessThanOrEqual(width);
   }
 });
+
+test("净流动性折线、同日计算口径和周度记录可用键盘读取", async ({ page }) => {
+  const trend = page.getByLabel(/趋势指标/);
+  await trend.selectOption({ label: "美元净流动性" });
+  const panel = page.getByRole("region", { name: "美元净流动性" });
+  await expect(panel.getByRole("img")).toHaveCount(1);
+  await panel.getByRole("button", { name: "切换到数据表" }).press("Enter");
+  const table = panel.getByRole("table");
+  await expect(table.getByRole("row").nth(1)).toContainText("5815.409十亿美元");
+  await page.getByRole("button", { name: "信用与流动性" }).press("Space");
+  const trigger = page.getByRole("button", { name: /美国 美元净流动性/ });
+  await trigger.press("Enter");
+  const detail = page.getByRole("dialog", { name: "美元净流动性" });
+  await expect(detail).toContainText("周度");
+  await expect(detail).toContainText("周三");
+  await expect(detail.getByRole("link", { name: /WDTGAL/ })).toBeVisible();
+  await expect(detail.getByRole("button", { name: "导入" })).toHaveCount(0);
+  await expect(detail.getByRole("table")).toBeVisible();
+  await checkAccessibility(page, "净流动性详情");
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
+test("欧洲四国对比支持按国家选择并在表格中保留一致顺序", async ({ page }) => {
+  const trend = page.getByLabel(/趋势指标/);
+  for (const name of ["欧洲四国国债收益率", "欧洲四国 HICP 同比"]) {
+    await trend.selectOption({ label: name });
+    const panel = page.getByRole("region", { name });
+    const legend = panel.getByRole("group", { name: "显示序列" });
+    await expect(legend.getByRole("button")).toHaveCount(4);
+    await panel.getByRole("button", { name: "切换到数据表" }).click();
+    const headers = panel.getByRole("columnheader");
+    await expect(headers).toHaveText([
+      "统计期",
+      "德国",
+      "法国",
+      "意大利",
+      "西班牙",
+    ]);
+    await legend.getByRole("button", { name: /法国/ }).press("Space");
+    await expect(headers).toHaveText(["统计期", "德国", "意大利", "西班牙"]);
+    await panel.getByRole("button", { name: "切换到趋势图" }).click();
+  }
+});
+
+test("跨市场、长单位和时效提示在窄屏可用", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.getByRole("button", { name: "市场与风险" }).click();
+  const matrix = page.getByRole("region", { name: "各经济体指标" });
+  await expect(matrix.getByRole("button", { name: /铜金比/ })).toBeVisible();
+  await expect(matrix.getByRole("button", { name: /TTF/ })).toContainText(
+    "待导入",
+  );
+  await checkAccessibility(page, "市场与风险");
+  const buttons = page
+    .getByRole("group", { name: "指标类别" })
+    .getByRole("button");
+  for (const btn of await buttons.all()) {
+    await btn.click();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    );
+    expect.soft(overflow, await btn.innerText()).toBeLessThanOrEqual(0);
+  }
+  await page.getByLabel(/趋势指标/).selectOption({ label: "中国短端利率" });
+  const trend = page.getByRole("region", { name: "中国短端利率" });
+  await expect(trend.getByRole("status")).toContainText("数据滞后");
+  await visit(page, "数据管理");
+  await page.getByLabel("地区筛选").selectOption({ label: "跨市场" });
+  await expect(page.getByRole("table")).toContainText("MOVE");
+  await page.getByLabel("地区筛选").selectOption({ label: "中国" });
+  await page.getByLabel("状态筛选").selectOption({ label: "数据滞后" });
+  await page.getByRole("button", { name: /7 天逆回购/ }).click();
+  const detail = page.getByRole("dialog");
+  await expect(detail).toContainText("超过 7 天");
+  await expect(detail).toContainText("2026.10.30");
+  expect(
+    await detail.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(0);
+});
+
+test("Esc 先收起悬停数据，再关闭放大图表", async ({ page }) => {
+  await page.getByRole("button", { name: "放大图表" }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("canvas").first().hover();
+  const tip = dialog.locator(".chart-tooltip");
+  await expect(tip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});

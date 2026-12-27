@@ -61,11 +61,19 @@ function useDashboard() {
         setJob(progress);
         if (!progress.running) {
           const n = Object.keys(progress.errors).length;
+          const missing = progress.unquoted?.length ?? 0;
           if (n)
             toast.warning(
-              `刷新完成，${progress.total - n} 项成功，${n} 项失败`,
+              `刷新完成，${progress.total - n - missing} 项成功，${n} 项失败${missing ? `，${missing} 项未报价` : ""}`,
               {
                 description: "失败的指标已保留原数据，可在数据管理中查看。",
+              },
+            );
+          else if (missing)
+            toast.info(
+              `已刷新 ${progress.total - missing} 项，${missing} 项逆回购近期未报价`,
+              {
+                description: "未报价的期限保留最后一次公开操作记录。",
               },
             );
           else toast.success(`已刷新 ${progress.total} 项指标`);
@@ -189,6 +197,8 @@ function App() {
             <div className="dual">
               <Compare ms={ms} initial={compare === 1 ? 0 : 1} />
               <Compare ms={ms} initial={3} />
+              <Compare ms={ms} initial={6} />
+              <Compare ms={ms} initial={7} />
             </div>
           </div>
         ) : (

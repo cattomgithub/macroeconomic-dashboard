@@ -5,15 +5,17 @@ import json
 import tempfile
 import time
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 import app
+import sources
 import storage
-from catalog import METRICS
-from sources import providers, nbs_parse, parse_gdp
+from catalog import DERIVED, METRICS
+from sources import nbs_parse, parse_gdp, providers
 
 
 class AppTests(unittest.TestCase):
@@ -29,11 +31,21 @@ class AppTests(unittest.TestCase):
 
     def test_snapshot(self):
         data = self.http.get("/api/dashboard").json()["metrics"]
-        self.assertEqual(len(data), 58)
+        self.assertEqual(len(data), 152)
         auto = {k for k, v in METRICS.items() if v["mode"] == "auto"}
-        self.assertEqual(auto, {k for keys, f in providers() for k in keys})
+        configured = [k for keys, _ in providers() for k in keys]
+        self.assertCountEqual(auto, configured)
+        self.assertEqual(len(auto), 131)
+        self.assertEqual(
+            set(DERIVED), {k for k, v in METRICS.items() if v["mode"] == "derived"}
+        )
         with gzip.open(storage.SEED, "rt") as f:
-            self.assertEqual(set(json.load(f)["data"]), auto)
+            snapshot = json.load(f)
+            self.assertEqual(set(snapshot["checked"]), auto)
+            seed = snapshot["data"]
+            self.assertEqual(set(seed), auto)
+            for k, rows in seed.items():
+                self.assertEqual(len(rows), len({r[0] for r in rows}), k)
         for k in auto:
             self.assertTrue(data[k]["rows"], k)
             self.assertTrue(data[k]["url"])
@@ -47,6 +59,169 @@ class AppTests(unittest.TestCase):
         self.assertEqual(data["EA_spread"]["rows"][-1][:2], ["2026-11", 120.4])
         self.assertEqual(data["CN_30y"]["rows"][-1][1], 1.9613)
         self.assertEqual(data["JP_wage"]["rows"][-1][1], 5.01)
+
+    def test_derivations_and_units(self):
+        data = storage.dashboard()
+        for k, expected in {
+            "US_liquidity": ("2026-12-16", 6749.679 - 924.399 - 9.871),
+            "US_spread3m": ("2026-12-22", 57),
+            "EA_fr_spread": ("2026-11", 151.7),
+            "CN_m1_m2": ("2026-11", -2.9),
+            "GL_copper_gold": ("2026-11", 13109 / 3821),
+            "GL_us_jp": ("2026-12-22", 226.6),
+            "GL_cn_us": ("2026-12-22", -349.93),
+            "US_hy": ("2026-12-23", 355),
+            "US_control": (
+                "2026-11",
+                100
+                * (
+                    (654679 - 137693 - 64667 - 44345)
+                    / (655392 - 137724 - 68261 - 44399)
+                    - 1
+                ),
+            ),
+        }.items():
+            by_period = {r[0]: r[1] for r in data[k]["rows"]}
+            self.assertAlmostEqual(by_period[expected[0]], expected[1], places=6, msg=k)
+        for k in DERIVED:
+            inputs = data[k]["inputs"]
+            common = set.intersection(
+                *({r[0] for r in data[key]["rows"]} for key in inputs)
+            )
+            self.assertEqual([r[0] for r in data[k]["rows"]], sorted(common), k)
+
+    def test_weekly_and_missing_dates(self):
+        with storage.connect() as db:
+            storage.save(
+                db, "US_fed", [("2001-01-03", 100), ("2001-01-10", 90)], storage.now()
+            )
+            storage.save(
+                db, "US_tga", [("2001-01-03", 9), ("2001-01-10", 8)], storage.now()
+            )
+            storage.save(
+                db,
+                "US_rrp",
+                [("2001-01-03", 1, None, "手动"), ("2001-01-09", 3, None, "手动")],
+                storage.now(),
+                True,
+            )
+            first = storage.records(db, "US_liquidity")[:2]
+            self.assertEqual(first[0], ["2001-01-03", 90, 1])
+            self.assertGreater(first[1][0], "2001-01-10")
+        for line in (
+            "US_fed,2001-01-04,12",
+            "US_claims,2025-08,12",
+            "US_liquidity,2001-01-03,1",
+            "GL_gold,2024-11,0",
+        ):
+            with self.assertRaises(ValueError):
+                app.parse_csv("id,period,value\n" + line)
+        template = self.http.get("/api/export?template=true").text
+        self.assertIn("US_claims", template)
+        self.assertNotIn("US_liquidity", template)
+        for code in DERIVED:
+            self.assertNotIn(code, template)
+        csvrows = csv.DictReader(
+            io.StringIO(
+                self.http.get("/api/export?ids=US_liquidity").text.lstrip("\ufeff")
+            )
+        )
+        last = list(csvrows)[-1]
+        self.assertEqual(last["frequency"], "W")
+        self.assertEqual(last["url"], "")
+        self.assertIn("RRPONTSYD", last["source"])
+
+    def test_upgrade_and_freshness(self):
+        with storage.connect() as db:
+            db.execute("DELETE FROM obs WHERE id='US_claims'")
+            storage.save(db, "US_jobs", [("2026-11", 20)], storage.now())
+            with self.assertRaises(ValueError):
+                storage.save(
+                    db, "US_jobs", [("2026-11", 30), ("2026-11", 31)], storage.now()
+                )
+        storage.init()
+        data = storage.dashboard()
+        self.assertTrue(data["US_claims"]["rows"])
+        self.assertEqual(data["US_jobs"]["rows"][-1][1], 20)
+        today = date(2026, 12, 27)
+        self.assertTrue(
+            storage.freshness("CN_repo7", data["CN_repo7"]["rows"], today)["stale"]
+        )
+        self.assertFalse(
+            storage.freshness("US_liquidity", data["US_liquidity"]["rows"], today)[
+                "stale"
+            ]
+        )
+        self.assertFalse(
+            storage.freshness("GB_unemp", [["2026-09", 4.7]], today)["stale"]
+        )
+        self.assertIsNone(storage.freshness("GL_move", [], today))
+
+    def test_refresh_unquoted_and_stale_sources(self):
+        def quotes(start):
+            return {"CN_repo7": [], "CN_repo_on": [("2026-12-25", 1.25)]}
+
+        def old(start):
+            return {"CN_m1": [("2026-08", 0)]}
+
+        with patch.object(
+            app,
+            "providers",
+            return_value=[(["CN_repo7", "CN_repo_on"], quotes), (["CN_m1"], old)],
+        ):
+            app.start_refresh("CN")
+            while app.job["running"]:
+                time.sleep(0.01)
+        self.assertEqual(app.job["unquoted"], ["CN_repo7"])
+        self.assertEqual(app.job["done"], 3)
+        data = storage.dashboard()
+        self.assertFalse(data["CN_repo7"]["error"])
+        self.assertEqual(data["CN_repo7"]["rows"][-1][0], "2026-10-30")
+        self.assertIn("早于缓存", data["CN_m1_m2"]["error"])
+        self.assertEqual(data["CN_m1_m2"]["rows"][-1][1], -2.9)
+
+    def test_cross_market_refresh_includes_inputs(self):
+        seen = []
+
+        def capture(keys, fn):
+            seen.extend(keys)
+            return {k: [] for k in keys}
+
+        with patch.object(app, "collect", side_effect=capture):
+            app.start_refresh("GL")
+            while app.job["running"]:
+                time.sleep(0.01)
+        self.assertTrue({"CN_10y", "JP_10y", "US_10y", "GL_dxy"}.issubset(seen))
+        self.assertNotIn("JP_30y", seen)
+        self.assertNotIn("US_rate", seen)
+
+    def test_source_transforms(self):
+        def fake_csv(url):
+            symbol = url.split("=")[-1]
+            return type(
+                "Response",
+                (),
+                {"content": f"observation_date,{symbol}\n2025-02-05,10500\n".encode()},
+            )
+
+        with patch.object(sources, "get", fake_csv):
+            for key, expected in [
+                ("US_fed", 10.5),
+                ("US_tga", 10.5),
+                ("US_claims", 1.05),
+                ("US_rrp", 10500),
+            ]:
+                self.assertEqual(
+                    sources.fred(key, date(2025, 1, 1))[key][0][1], expected
+                )
+        with patch.object(sources, "get") as get:
+            get.return_value.content = b"Month,YYYY,PX_MD,PX5_MD\nMarch,2026,3.5,3.2\n"
+            self.assertEqual(
+                sources.michigan("table.csv", {"five": "PX5_MD"})["five"][0][:2],
+                ("2026-03", "3.2"),
+            )
+        with self.assertRaises(ValueError):
+            parse_gdp("url", "<html>temporarily unavailable</html>")
 
     def test_manual(self):
         content = "id,period,value,published,source\nUS_ism,2025-08,50.3,2025-09-02,调查\nUS_gdp,2026-Q3,10,,test"

@@ -127,7 +127,7 @@ export function ImportPanel({
           <span className="muted">UTF-8 编码 · 最大 3 MB</span>
         </button>
         <div className="csv-instructions">
-          <span>日度 YYYY-MM-DD</span>
+          <span>日度 / 周度 YYYY-MM-DD</span>
           <span>月度 YYYY-MM</span>
           <span>季度 YYYY-Q1</span>
           <span>年度 YYYY</span>

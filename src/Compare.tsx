@@ -7,13 +7,12 @@ import Table from "kubai-icons-react/line/icons/table";
 import { Chart } from "./chart";
 import {
   charts,
-  chartSeries,
+  seriesStyle,
   countries,
   download,
   fmt,
   last,
   period,
-  regions,
   since,
   timestamp,
   type Metric,
@@ -25,10 +24,12 @@ function TrendTable({
   series,
   years,
   name,
+  chart,
 }: {
   series: Metric[];
   years: number;
   name: string;
+  chart: (typeof charts)[number];
 }) {
   const [limit, setLimit] = useState(50);
   const rows = useMemo(() => {
@@ -61,7 +62,7 @@ function TrendTable({
             <th scope="col">统计期</th>
             {series.map((m) => (
               <th scope="col" key={m.id}>
-                {countries[m.region].name}
+                {seriesStyle(m, chart).name}
                 {m.id === "US_rate" ? "上限" : m.id === "US_low" ? "下限" : ""}
               </th>
             ))}
@@ -98,27 +99,23 @@ export function Compare({
 }) {
   const [year, setYear] = useState(5);
   const [i, setI] = useState(initial);
-  const [chosen, setChosen] = useState(regions);
+  const [hidden, setHidden] = useState<string[]>([]);
   const [zoom, setZoom] = useState(false);
   const [table, setTable] = useState(false);
+  const chart = charts[i];
+  const { name, note, ids } = chart;
+  const legend = useMemo(() => ids.map((id) => ms[id]), [ids, ms]);
   const active = useMemo(
-    () => chartSeries(ms, i, i < 4 ? chosen : regions),
-    [ms, chosen, i],
-  );
-  const { name, note } = charts[i];
-  const legend = (i < 4 ? regions : [i === 4 ? "US" : "EA"]).map(
-    (r) => chartSeries(ms, i, [r])[0],
+    () =>
+      legend
+        .filter((m) => !hidden.includes(m.id))
+        .flatMap((m) => (m.id === "US_rate" ? [m, ms.US_low] : [m])),
+    [ms, hidden, legend],
   );
   const latest = last(legend[0])?.[0];
   const sharedPeriod = latest && legend.every((m) => last(m)?.[0] === latest);
+  const warnings = active.filter((m) => m.error || m.freshness?.stale);
   const viewLabel = table ? "切换到趋势图" : "切换到数据表";
-  function toggle(r: string) {
-    setChosen(
-      chosen.includes(r)
-        ? chosen.filter((x) => x !== r)
-        : regions.filter((x) => x === r || chosen.includes(x)),
-    );
-  }
   function body(expanded: boolean) {
     return (
       <>
@@ -129,9 +126,12 @@ export function Compare({
                 {name}
                 <ChevronDown size={16} trigger="none" />
                 <select
-                  aria-label="趋势指标"
+                  aria-label={`趋势指标 · ${name}`}
                   value={i}
-                  onChange={(e) => setI(Number(e.target.value))}
+                  onChange={(e) => {
+                    setHidden([]);
+                    setI(Number(e.target.value));
+                  }}
                 >
                   {charts.map((c, j) => (
                     <option key={c.name} value={j}>
@@ -184,31 +184,42 @@ export function Compare({
         <div
           className="legend"
           role="group"
-          aria-label="显示经济体"
-          data-metric={charts[i].key}
+          aria-label={
+            ids.length > 1 && new Set(legend.map((m) => m.region)).size === 1
+              ? "显示序列"
+              : "显示经济体"
+          }
+          data-metric={ids[0]}
           data-common-period={!!sharedPeriod}
         >
           {legend.map((m) => {
-            const r = m.region;
+            const style = seriesStyle(m, chart);
             const lower = m.id === "US_rate" ? ms.US_low : undefined;
             const metricName = lower ? countries.US.rate : m.name;
             const date = period(last(m)?.[0]);
-            const selected = i >= 4 || chosen.includes(r);
-            const locked = i >= 4 || (chosen.length === 1 && selected);
+            const selected = !hidden.includes(m.id);
+            const locked = selected && hidden.length === ids.length - 1;
             return (
               <button
-                key={r}
+                key={m.id}
                 aria-pressed={selected}
                 aria-disabled={locked}
                 title={metricName + " · " + date}
-                onClick={() => !locked && toggle(r)}
+                onClick={() =>
+                  !locked &&
+                  setHidden(
+                    selected
+                      ? [...hidden, m.id]
+                      : hidden.filter((id) => id !== m.id),
+                  )
+                }
               >
                 <i
                   aria-hidden
-                  className={countries[r].symbol}
-                  style={{ backgroundColor: `var(--${r})` }}
+                  className={style.symbol}
+                  style={{ backgroundColor: `var(--${style.color})` }}
                 />
-                <span>{countries[r].name}</span>
+                <span>{style.name}</span>
                 <small className={sharedPeriod ? "sr-only" : undefined}>
                   {date}
                 </small>
@@ -220,15 +231,24 @@ export function Compare({
             );
           })}
         </div>
+        {warnings.length > 0 && (
+          <p className="warn" role="status">
+            {warnings
+              .map((m) => m.name + (m.error ? "更新失败" : "数据滞后"))
+              .join("、")}
+            ，请核对统计期。
+          </p>
+        )}
         {table ? (
           <TrendTable
             key={i + "-" + year}
             series={active}
             years={year}
             name={name}
+            chart={chart}
           />
         ) : (
-          <Chart series={active} years={year} />
+          <Chart series={active} years={year} definition={chart} />
         )}
         {(full || expanded) && <p className="note">{note}</p>}
       </>

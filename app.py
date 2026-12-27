@@ -7,21 +7,22 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from catalog import METRICS, REGIONS, GROUPS
+from catalog import DERIVED, GROUPS, METRICS, REGIONS
 from sources import providers
 from storage import (
     ROOT,
     connect,
+    cutoff,
+    dashboard,
     init,
+    now,
+    period_date,
+    records,
     save,
     validate,
-    now,
-    cutoff,
-    records,
-    dashboard,
-    period_date,
 )
 
 
@@ -32,11 +33,19 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=2048, compresslevel=4)
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
 )
 lock = threading.Lock()
-job = {"running": False, "done": 0, "total": 0, "errors": {}, "region": "ALL"}
+job = {
+    "running": False,
+    "done": 0,
+    "total": 0,
+    "errors": {},
+    "unquoted": [],
+    "region": "ALL",
+}
 
 
 @app.middleware("http")
@@ -104,8 +113,22 @@ def refresh(tasks):
             for f in as_completed(futures):
                 for k in futures[f]:
                     try:
-                        rows = f.result()[k]
+                        batch = f.result()
+                        rows = batch[k]
                         with connect() as db:
+                            # A valid auction announcement can quote just one tenor.
+                            # No operation is different from a failed or empty feed.
+                            if (
+                                not rows
+                                and k in {"CN_repo7", "CN_repo_on"}
+                                and any(batch.values())
+                            ):
+                                db.execute(
+                                    "INSERT OR REPLACE INTO checks VALUES(?,?,NULL)",
+                                    (k, now()),
+                                )
+                                job["unquoted"].append(k)
+                                continue
                             last = db.execute(
                                 "SELECT max(period) FROM obs WHERE id=? AND manual=0",
                                 (k,),
@@ -122,7 +145,8 @@ def refresh(tasks):
                                 (k, msg),
                             )
                         job["errors"][k] = msg
-                    job["done"] += 1
+                    finally:
+                        job["done"] += 1
     finally:
         job["running"] = False
         lock.release()
@@ -134,16 +158,25 @@ def start_refresh(region: str = "ALL"):
         raise HTTPException(400, "地区无效")
     if not lock.acquire(False):
         raise HTTPException(409, "正在更新数据")
+    selected = {
+        k for k, m in METRICS.items() if region == "ALL" or m["region"] == region
+    }
+    # Cross-market spreads depend on national bond series. Refresh their
+    # components without also writing unrelated members of the same feed.
+    for k, (inputs, _) in DERIVED.items():
+        if k in selected:
+            selected.update(inputs)
     tasks = [
-        (ks, fn)
+        ([k for k in ks if k in selected], fn)
         for ks, fn in providers()
-        if region == "ALL" or ks[0].startswith(region + "_")
+        if selected.intersection(ks)
     ]
     job.update(
         running=True,
         done=0,
         total=sum(len(ks) for ks, _ in tasks),
         errors={},
+        unquoted=[],
         region=region,
     )
     threading.Thread(target=refresh, args=(tasks,), daemon=True).start()
@@ -264,13 +297,17 @@ def export(ids: str = "", template: bool = False, after: str = ""):
                             r["period"],
                             r["value"],
                             r["published"],
-                            r["source"] if r["manual"] else m["source"],
+                            r["source"]
+                            if r["manual"] or m["mode"] == "derived"
+                            else m["source"],
                             m["name"],
                             m["unit"],
                             m["freq"],
                             r["manual"],
                             r["stamp"],
-                            (r["source"] or m["url"]) if not r["manual"] else "",
+                            (r["source"] or m["url"])
+                            if not r["manual"] and m["mode"] != "derived"
+                            else "",
                         ]
                     )
     name = "template" if template else "macro"

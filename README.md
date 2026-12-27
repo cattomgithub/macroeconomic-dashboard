@@ -5,8 +5,8 @@
 <h1 align="center">MacroScope</h1>
 
 <p align="center">
-  <strong>在本机追踪美国、欧元区、日本和中国的 58 项宏观指标。</strong><br>
-  对比增长、通胀、就业、利率与国债走势，离线查阅历史数据和修订记录。
+  <strong>在本机追踪美国、欧元区、日本、中国、英国和跨市场的 152 项指标。</strong><br>
+  对比增长、通胀、就业和利率，查看美元净流动性、欧洲国别差异与全球资产走势。
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
   <img src="docs/overview.png" alt="MacroScope 全球总览，展示四个经济体的通胀走势、政策利率与核心指标" width="100%">
 </picture>
 
-[浅色总览](docs/overview.png) · [深色总览](docs/overview-dark.png) · [手机布局](docs/overview-mobile.png)
+[浅色总览](docs/overview.png) · [深色总览](docs/overview-dark.png) · [手机布局](docs/overview-mobile.png) · [美元净流动性与市场指标](docs/markets.png)
 
 ## 快速开始
 
@@ -45,12 +45,17 @@ Windows 可将最后一行换成 `py -3 start.py`，或双击 `start.bat`。macO
 - **运行** · 服务仅监听本机。保留终端窗口，按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止。若想自行打开浏览器，启动时加 `--no-browser`。
 - **备份** · 停止服务后复制项目目录下的 `macro.sqlite`。它包含观测值、手动数据和修订记录。可通过环境变量 `MACRO_DB` 指定其他数据库路径。
 
+**已有旧版数据库时**，先停止旧服务并备份数据库。首次启动会从快照补入尚无公开记录的序列，保留已有公开数据、手动值和修订历史。若从源码升级且已存在 `dist`，请先执行 `npm ci` 和 `npm run build`。
+
 ## 使用看板
 
 | 想做什么 | 操作 |
 | --- | --- |
 | 查一项指标 | 按 <kbd>Ctrl</kbd> + <kbd>K</kbd>（macOS 用 <kbd>⌘</kbd> + <kbd>K</kbd>），输入 `US_pce`，按 <kbd>Enter</kbd> 查看核心 PCE 的前值、历史和来源。 |
 | 比较四地经济增长 | 在「跨区对比」选择「实际 GDP 同比」，点击图例选择经济体，切换近 1、3 或 5 年，可放大或导出。 |
+| 查美元净流动性 | 在「跨区对比」查看独立折线图，或搜索 `US_liquidity` 查看每周的计算值和分项。 |
+| 比较欧洲四国 | 在图表标题下拉菜单选择「欧洲四国 HICP 同比」或「欧洲四国国债收益率」，用图例切换德国、法国、意大利和西班牙。 |
+| 查市场与数据时效 | 在「全球总览」选择「市场与风险」浏览外汇、能源、运价、波动率及股指。在「数据管理」筛选「数据滞后」，打开详情查看统计期、阈值和来源。 |
 | 核对图上的具体数字 | 按 <kbd>Tab</kbd> 移动到图表的表格切换按钮，按 <kbd>Enter</kbd>，逐期查看所选区间内各经济体的数值。 |
 | 更新一个地区 | 点击「刷新数据」旁的箭头选择地区。主按钮更新全部可采集指标。刷新失败会保留原值，可在「数据管理」查看原因。 |
 | 导出部分数据 | 在「数据管理」按地区、状态和关键词筛选，点击列标题排序，再导出筛选结果。 |
@@ -60,26 +65,30 @@ Windows 可将最后一行换成 `py -3 start.py`，或双击 `start.bat`。macO
 
 ## 数据与口径
 
-[指标目录](catalog.py)共 **58 项**。其中 45 项支持公开数据采集，2 项利差由本地计算，9 项需手动导入，另有 2 项已停发的财新 PMI 可补录历史。随仓库提供的快照整理于 2026 年 12 月，包含 45 个公开序列的 16,273 条观测记录。
+[指标目录](catalog.py)共 **152 项**，含 131 项自动采集、9 项本地计算、10 项手动导入及 2 项已停发的财新 PMI。2026 年 12 月 27 日的[快照](snapshot.json.gz)包含 41,222 条公开观测，离线可查看 140 项。各序列历史长度不同。
 
-| 经济体 | 主要来源 | 可手动补充的序列 |
+[逐项查看来源、频率、期数和最新统计期（CSV）](docs/indicator-coverage.csv) · [查看数据源核验、时效规则与计算示例](docs/data-quality.md)
+
+| 地区 | 主要来源 | 需手动补充的序列 |
 | --- | --- | --- |
-| 美国 | [FRED](https://fred.stlouisfed.org/) 收录的 BEA、BLS、美联储、财政部数据，[旧金山联储](https://www.frbsf.org/research-and-insights/data-and-indicators/pce-inflation-contributions-from-goods-and-services/) | ISM 制造业、服务业 PMI |
-| 欧元区 | [Eurostat](https://ec.europa.eu/eurostat/)、[欧洲央行](https://data.ecb.europa.eu/) | HCOB 综合、制造业 PMI |
-| 日本 | 内阁府、日本银行、[e-Stat](https://www.e-stat.go.jp/)、OECD、[BIS](https://data.bis.org/topics/CBPOL)、财务省、JILPT、日本劳工连合 | — |
-| 中国 | [国家统计局](https://www.stats.gov.cn/sj/zxfb/)、[东方财富](https://data.eastmoney.com/cjsj/)转发的统计局、LPR 与国债数据 | 财新（历史）与 RatingDog 的制造业、服务业 PMI、16–24 岁青年失业率（剔除在校生）、DR001、DR007 |
+| 美国（34 项） | [FRED](https://fred.stlouisfed.org/)、[旧金山联储](https://www.frbsf.org/research-and-insights/data-and-indicators/pce-inflation-contributions-from-goods-and-services/)、密歇根大学 | ISM 制造业、服务业 PMI |
+| 欧元区（26 项） | [Eurostat](https://ec.europa.eu/eurostat/)、[欧洲央行](https://data.ecb.europa.eu/)、ifo、ZEW、sentix | HCOB 综合、制造业 PMI，荷兰 TTF 天然气期货 |
+| 日本（26 项） | 内阁府、日本银行、[e-Stat](https://www.e-stat.go.jp/)、OECD、[BIS](https://data.bis.org/topics/CBPOL)、财务省、JILPT、日本劳工连合 | — |
+| 中国（42 项） | [国家统计局](https://www.stats.gov.cn/sj/zxfb/)、[人民银行](https://www.pbc.gov.cn/)、[中国货币网](https://www.chinamoney.com.cn/)、[东方财富](https://data.eastmoney.com/cjsj/)转发的公开数据 | RatingDog 制造业、服务业 PMI，16–24 岁青年失业率（剔除在校生），30 城商品房成交面积。另可补录两项财新 PMI 历史 |
+| 英国（4 项） | BIS、[英国国家统计局](https://www.ons.gov.uk/) | — |
+| 跨市场（20 项） | FRED、世界银行、香港财资市场公会、STOXX、中证指数、新浪财经、东方财富 | 美债波动率指数 MOVE |
 
-**更新时间与统计期不同。** 页面顶部显示最近一次成功获取或录入的时间。趋势图中各经济体的最新统计期相同时，日期放在图表标题旁。统计期不同时，图例会分别标出日期。刷新通常会复查最近约一年的修订，指标详情保留本地记录的旧值。
+**检查时间与统计期不同。** 页首显示最近一次成功检查或导入的时间。趋势图中各经济体的最新统计期相同时，日期放在图表标题旁。统计期不同时，图例会分别标出日期。即使检查成功，较旧的观测仍会提示「数据滞后」。刷新通常复查最近约一年的修订，实际可获取范围取决于来源。指标详情保留本地记录的旧值。
 
 <details>
 <summary><strong>如何读图、核对单位与统计范围</strong></summary>
 
-- **图表** · 小图展示近五年，各用独立纵轴。月、季、年数据遇到缺期会断线，日度间隔超过 12 天才断线。覆盖区间取首末观测期，期数按实际记录计算。日本有效求人倍率、部分中国月度公告的历史较短或有缺口。
+- **图表** · 小图展示近五年，各用独立纵轴。周、月、季、年数据遇到缺期会断线。日度间隔超过 12 天时断线，逆回购按实际操作日标点。覆盖区间取首末观测期，期数按实际记录计算。日本有效求人倍率、部分中国月度公告的历史较短或有缺口。
 - **通胀** · 对比图使用整体 CPI 同比，欧元区采用 HICP。日本核心 CPI 剔除生鲜食品，东京最新一期可能是初值。美国超级核心服务通胀取旧金山联储图 4 的五项同比贡献之和，可能有舍入误差。
-- **就业与景气** · 美国新增非农就业取季调总人数的月度增量，单位为万人。日本春斗加薪率取连合最终汇总，含定期加薪。日银短观取大型制造企业当季实际调查值。中国官方服务业指标为服务业商务活动指数，财新与 RatingDog 分列。
+- **就业与景气** · 美国新增非农就业取季调总人数的月度增量，单位为万人。日本春斗加薪率取连合最终汇总，含定期加薪。日银短观分别跟踪大型制造业、非制造业景气和资本开支计划。中国官方服务业指标为服务业商务活动指数，财新与 RatingDog 分列。
 - **欧元区** · Eurostat 实际 GDP 和失业率按 EA21 统计。欧洲央行的 HICP 和谈判工资按当期成员构成统计。
-- **利率** · 美国联邦基金目标区间分上下限展示。中国采用 1 年期贷款市场报价利率（LPR）。德国、意大利采用欧洲央行约 10 年期国债月均收益率，其他经济体国债按交易日记录。
-- **利差** · 美债期限利差取 10 年期减 2 年期，意德利差取意大利减德国。仅计算两侧都有数据的统计期，1 个百分点等于 100 个基点（bp）。
+- **利率** · 美国联邦基金目标区间分上下限展示。总览中国一栏采用 1 年期贷款市场报价利率（LPR）。「中国短端利率」另列 7 天及隔夜逆回购、DR001、DR007。欧洲四国采用欧洲央行约 10 年期国债月均收益率，美中日国债按交易日记录。
+- **利差** · 美债期限利差取 10 年期减 2 年期或 3 个月期。意德、法德、中美和美日利差均按前者减后者计算。仅计算两侧都有数据的统计期，1 个百分点等于 100 个基点（bp）。
 
 </details>
 
@@ -97,8 +106,8 @@ US_ism,2025-09,49.8,,示例数据
 
 | 字段 | 填写规则 |
 | --- | --- |
-| `id` | 使用模板中的代码。利差由程序计算，无法直接导入。 |
-| `period` | 日度 `YYYY-MM-DD`，月度 `YYYY-MM`，季度 `YYYY-Q1` 至 `YYYY-Q4`，年度 `YYYY`。文件内同一指标的统计期不能重复。 |
+| `id` | 使用模板中的代码。9 项本地计算值须通过分项更新，不能直接导入。 |
+| `period` | 日度和周度用 `YYYY-MM-DD`，美联储总资产和 TGA 需填写周三观测日。月度 `YYYY-MM`，季度 `YYYY-Q1` 至 `YYYY-Q4`，年度 `YYYY`。文件内同一指标的统计期不能重复。 |
 | `value` | 按模板单位填数字，例如 3.5% 填 `3.5`。留空会跳过该行。 |
 | `published`、`source` | 可选。实际发布日期用 `YYYY-MM-DD`，来源可填名称或链接。 |
 
@@ -134,8 +143,8 @@ Windows 的 Python 路径为 `.venv\Scripts\python.exe`。已有 `/usr/bin/chrom
 | `GET /api/export?ids=US_2y,US_10y&after=2025-01-01` | 导出指定起始日（含）之后的 CSV。省略参数可导出全部数据 |
 | `GET /api/export?template=true` | 下载导入模板 |
 | `POST /api/import` | 请求体为 CSV 原文，默认仅预览。追加 `?commit=true` 才会写入 |
-| `POST /api/refresh?region=EA` | 启动刷新，支持 `US`、`EA`、`JP`、`CN`、`ALL`（默认） |
-| `GET /api/job` | 查询刷新进度及错误 |
+| `POST /api/refresh?region=EA` | 启动刷新，支持 `US`、`EA`、`JP`、`CN`、`GB`、`GL`、`ALL`（默认）。跨市场刷新包含所需的三国国债分项 |
+| `GET /api/job` | 查询刷新进度、错误及当期未报价的逆回购期限（`unquoted`） |
 
 </details>
 
@@ -149,6 +158,6 @@ Windows 的 Python 路径为 `.venv\Scripts\python.exe`。已有 `/usr/bin/chrom
 
 ### 参与开发
 
-新增指标时，先在 [catalog.py](catalog.py) 定义口径。若支持自动采集，在 [sources.py](sources.py) 接入来源，同步更新快照和测试。存储与修订逻辑在 [storage.py](storage.py)，FastAPI 接口在 [app.py](app.py)，前端入口在 [src/main.tsx](src/main.tsx)。
+新增指标时，先在 [catalog.py](catalog.py) 定义口径。采集器由 [sources.py](sources.py) 注册，新增的中国、日本和市场数据分别在 [china_metrics.py](china_metrics.py)、[japan_metrics.py](japan_metrics.py)、[markets.py](markets.py) 中维护。请同步更新快照、覆盖清单和测试。存储与修订逻辑在 [storage.py](storage.py)，FastAPI 接口在 [app.py](app.py)，前端入口在 [src/main.tsx](src/main.tsx)。
 
 前端使用 React 和 TypeScript，[Apache ECharts](https://echarts.apache.org/) 绘制对比图，[D3 Shape](https://d3js.org/d3-shape) 绘制指标小图。搜索使用 [cmdk](https://github.com/dip/cmdk)，表格与文件导入使用 [TanStack Table](https://tanstack.com/table) 和 [React Dropzone](https://react-dropzone.js.org/)，通知、数字过渡与浮层分别使用 [Sonner](https://sonner.emilkowal.ski/)、[NumberFlow](https://number-flow.barvian.me/) 和 [Floating UI](https://floating-ui.com/)。

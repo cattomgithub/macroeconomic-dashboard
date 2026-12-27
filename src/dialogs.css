@@ -252,3 +252,18 @@ dialog:has([cmdk-root]) {
     font-size: 0.94rem;
   }
 }
+.provenance .link {
+  max-width: 100%;
+  min-height: 24px;
+}
+[cmdk-item] span,
+[cmdk-item] code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[cmdk-item] b {
+  max-width: 50%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: right;
+}

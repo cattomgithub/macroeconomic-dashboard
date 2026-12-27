@@ -4,11 +4,12 @@ import math
 import os
 import re
 import sqlite3
+from calendar import monthrange
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from catalog import METRICS, SPREADS
+from catalog import DERIVED, METRICS
 
 ROOT = Path(__file__).resolve().parent
 DB = os.getenv("MACRO_DB", str(ROOT / "macro.sqlite"))
@@ -31,17 +32,19 @@ def period_date(p, freq):
         return date.fromisoformat(p + "-01")
     if freq == "A" and re.fullmatch(r"\d{4}", p):
         return date(int(p), 1, 1)
-    if freq == "D" and re.fullmatch(r"\d{4}-\d\d-\d\d", p):
+    if freq in ("D", "W") and re.fullmatch(r"\d{4}-\d\d-\d\d", p):
         return date.fromisoformat(p)
     raise ValueError("统计期与指标频率不符")
 
 
 def validate(k, p, value, pub=None):
-    if k not in METRICS or k in SPREADS:
+    if k not in METRICS or k in DERIVED:
         raise ValueError("指标代码无效或属于计算项")
     d = period_date(p, METRICS[k]["freq"])
     if d > date.today() or (pub and date.fromisoformat(pub) > date.today()):
         raise ValueError("日期不能晚于今天")
+    if k in {"US_fed", "US_tga"} and d.weekday() != 2:
+        raise ValueError("美联储周度余额须用周三观测日期")
     v = float(value)
     if not math.isfinite(v) or abs(v) > 1000000:
         raise ValueError("数值无效")
@@ -49,6 +52,8 @@ def validate(k, p, value, pub=None):
         "PMI" in METRICS[k]["name"] or "失业率" in METRICS[k]["name"]
     ) and not 0 <= v <= 100:
         raise ValueError("超出 0–100 范围")
+    if k in ("GL_gold", "GL_copper") and v <= 0:
+        raise ValueError("金属价格必须大于零")
     return round(v, 8)
 
 
@@ -76,18 +81,30 @@ def init():
         BEGIN INSERT INTO history VALUES(OLD.id, OLD.period, OLD.value, OLD.manual,
               OLD.published, OLD.source, OLD.stamp); END;
         """)
-        if SEED.exists() and not db.execute("SELECT 1 FROM obs LIMIT 1").fetchone():
+        # Upgrade an existing dashboard without overwriting a single cached or
+        # imported observation. User-supplied rows remain a separate layer.
+        if SEED.exists():
+            existing = {
+                row[0]
+                for row in db.execute("SELECT DISTINCT id FROM obs WHERE manual=0")
+            }
+            if all(k in existing for k, m in METRICS.items() if m["mode"] == "auto"):
+                return
             with gzip.open(SEED, "rt") as f:
                 seed = json.load(f)
             for k, rows in seed["data"].items():
-                save(db, k, rows, seed["stamp"])
+                if k not in existing:
+                    save(db, k, rows, seed.get("checked", {}).get(k, seed["stamp"]))
 
 
 def save(db, k, rows, stamp, manual=False):
-    clean = []
+    clean = {}
     for row in rows:
         p, v, pub, link = (list(row) + [None, None])[:4]
-        clean.append((k, p, validate(k, p, v, pub), int(manual), pub, link, stamp))
+        value = validate(k, p, v, pub)
+        if p in clean and value != clean[p][2]:
+            raise ValueError(f"{p} 的同一来源返回冲突值")
+        clean[p] = (k, p, value, int(manual), pub, link, stamp)
     if not clean:
         raise ValueError("来源未返回有效记录")
     before = db.total_changes
@@ -99,7 +116,7 @@ def save(db, k, rows, stamp, manual=False):
       WHERE value!=excluded.value OR published IS NOT excluded.published
          OR (manual=1 AND source IS NOT excluded.source)
     """,
-        clean,
+        clean.values(),
     )
     changed = db.total_changes - before
     if not manual:
@@ -108,38 +125,63 @@ def save(db, k, rows, stamp, manual=False):
 
 
 def records(db, k, details=False):
-    if k in SPREADS:
-        a, b = SPREADS[k]
-        other = {r["period"]: r for r in records(db, b, True)}
+    if k in DERIVED:
+        inputs, calculate = DERIVED[k]
+        series = [{r["period"]: r for r in records(db, key, True)} for key in inputs]
+        # Join on calendar observation, even for a daily input to a weekly
+        # formula. Filling holidays or taking independent last values is unsafe.
         result = []
-        for r in records(db, a, True):
-            if r["period"] not in other:
+        for period in sorted(set.intersection(*(set(s) for s in series))):
+            parts = [s[period] for s in series]
+            value = calculate(*(r["value"] for r in parts))
+            if value is None:
                 continue
-            q = other[r["period"]]
             result.append(
                 dict(
                     id=k,
-                    period=r["period"],
-                    value=round((r["value"] - q["value"]) * 100, 6),
+                    period=period,
+                    value=round(value, 8),
                     published=None,
-                    stamp=max(r["stamp"], q["stamp"]),
-                    manual=r["manual"] or q["manual"],
-                    source=METRICS[a]["source"] + " / " + METRICS[b]["source"],
+                    stamp=max(r["stamp"] for r in parts),
+                    manual=int(any(r["manual"] for r in parts)),
+                    source=" / ".join(
+                        r["source"] if r["manual"] else METRICS[r["id"]]["source"]
+                        for r in parts
+                    ),
                 )
             )
     else:
-        result = [
-            dict(r)
-            for r in db.execute(
-                """SELECT * FROM obs WHERE id=? AND
+        fields = "*" if details else "period, value, manual"
+        rows = db.execute(
+            f"""SELECT {fields} FROM obs WHERE id=? AND
           (manual=0 OR NOT EXISTS (SELECT 1 FROM obs b WHERE b.id=obs.id AND
            obs.period=b.period AND b.manual=0)) ORDER BY period""",
-                (k,),
-            )
-        ]
+            (k,),
+        )
+        return [dict(r) if details else list(r) for r in rows]
     return (
         result if details else [[r["period"], r["value"], r["manual"]] for r in result]
     )
+
+
+# Observation age is independent of HTTP success and refresh timestamps.
+# These are conservative review thresholds, not promised release dates.
+MAX_LAG = {"D": 7, "W": 14, "M": 62, "Q": 105, "A": 395}
+LAG_OVERRIDE = {"GB_unemp": 95, "GL_usdjpy": 11, "GL_eurusd": 11, "GB_rate": 11}
+
+
+def freshness(k, rows, today):
+    meta = METRICS[k]
+    if not rows or meta["mode"] == "ended":
+        return None
+    freq = meta["freq"]
+    day = period_date(rows[-1][0], freq)
+    if freq in ("M", "Q", "A"):
+        month = day.month + {"M": 0, "Q": 2, "A": 11}[freq]
+        day = day.replace(month=month, day=monthrange(day.year, month)[1])
+    lag = max((today - day).days, 0)
+    limit = LAG_OVERRIDE.get(k, MAX_LAG[freq])
+    return {"days": lag, "limit": limit, "stale": lag > limit}
 
 
 def dashboard():
@@ -153,8 +195,9 @@ def dashboard():
             )
         }
         data = {}
+        today = date.today()
         for k, meta in METRICS.items():
-            deps = SPREADS.get(k, [k])
+            deps = DERIVED[k][0] if k in DERIVED else [k]
             stamps = [
                 max(checks.get(i, {}).get("stamp") or "", manual.get(i) or "")
                 for i in deps
@@ -167,9 +210,12 @@ def dashboard():
                 ),
                 None,
             )
+            rows = records(db, k)
             data[k] = {
                 **meta,
-                "rows": records(db, k),
+                "rows": rows,
+                "inputs": deps if k in DERIVED else [],
+                "freshness": freshness(k, rows, today),
                 "stamp": min(stamps),
                 "error": error,
             }

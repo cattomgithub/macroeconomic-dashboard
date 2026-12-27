@@ -32,6 +32,7 @@ const statuses = [
   "已获取",
   "计算值",
   "更新失败",
+  "数据滞后",
   "待导入",
   "手动导入",
   "已停发",
@@ -93,7 +94,7 @@ function metricColumns(open: (m: Metric) => void): ColumnDef<Metric>[] {
       filterFn: "equals",
       cell: ({ row: { original: m } }) => (
         <span
-          className={`metric-state ${m.error ? "warn" : m.rows.length ? "plus" : ""}`}
+          className={`metric-state ${m.error || m.freshness?.stale ? "warn" : m.rows.length ? "plus" : ""}`}
           title={m.error || undefined}
         >
           {status(m)}
@@ -105,7 +106,7 @@ function metricColumns(open: (m: Metric) => void): ColumnDef<Metric>[] {
       header: "频率",
       accessorFn: (m) => freq[m.freq],
       sortingFn: (a, b) =>
-        "DMQA".indexOf(a.original.freq) - "DMQA".indexOf(b.original.freq),
+        "DWMQA".indexOf(a.original.freq) - "DWMQA".indexOf(b.original.freq),
     },
     {
       id: "range",
@@ -125,7 +126,7 @@ function metricColumns(open: (m: Metric) => void): ColumnDef<Metric>[] {
     { accessorKey: "source", header: "来源" },
     {
       id: "stamp",
-      header: "最近成功更新",
+      header: "最近成功检查或导入",
       accessorFn: (m) => (m.stamp ? Date.parse(m.stamp) : undefined),
       sortingFn: "basic",
       sortDescFirst: true,

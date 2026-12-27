@@ -1,7 +1,21 @@
 """Indicator definitions shared by collectors, import validation and the client."""
 
-REGIONS = ["US", "EA", "JP", "CN"]
-GROUPS = ["经济增长", "物价通胀", "劳动力市场", "货币政策", "长端基准"]
+import china_metrics
+import japan_metrics
+import markets
+
+REGIONS = ["US", "EA", "JP", "CN", "GB", "GL"]
+GROUPS = [
+    "经济增长",
+    "物价通胀",
+    "劳动力市场",
+    "货币政策",
+    "长端基准",
+    "消费与地产",
+    "信用与流动性",
+    "国际收支与财政",
+    "市场与风险",
+]
 METRICS = {}
 SOURCES = {
     "ISM": "https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/",
@@ -19,7 +33,7 @@ SOURCES = {
     "国家统计局": "https://www.stats.gov.cn/sj/zxfb/",
     "国家统计局 · 东方财富": "https://data.eastmoney.com/cjsj/",
     "全国银行间同业拆借中心 · 东方财富": "https://www.chinamoney.com.cn/chinese/bklpr/",
-    "中国货币网": "https://www.chinamoney.com.cn/",
+    "中国货币网": "https://www.chinamoney.com.cn/chinese/mkdatapm/",
     "中债 · 东方财富": "https://yield.chinabond.com.cn/cbweb-czb-web/czb/moreInfo?locale=zh_CN",
 }
 
@@ -216,7 +230,6 @@ for k, n, s in [
         ),
         "M" if "LPR" in n else "D",
         digits=4 if "DR" in n else 2,
-        mode="manual" if "DR" in n else "auto",
     )
 for k, n, s in [
     ("US_2y", "2 年期美债", "FRED · Treasury DGS2"),
@@ -241,16 +254,301 @@ for k, n, s in [
         "M" if s == "ECB" else "D",
         digits={"US": 2, "JP": 3, "EA": 3, "CN": 4}[k[:2]],
     )
-SPREADS = {"US_spread": ("US_10y", "US_2y"), "EA_spread": ("EA_it", "EA_10y")}
-for k, (a, b) in SPREADS.items():
+
+SOURCES.update(
+    {
+        "密歇根大学": "https://www.sca.isr.umich.edu/tables.html",
+        "美国普查局 · FRED": "https://fred.stlouisfed.org/series/RSXFS",
+        "ifo 经济研究所": "https://www.ifo.de/en/survey/ifo-business-climate-index-germany",
+        "ZEW": "https://ftp.zew.de/pub/zew-docs/div/konjunktur.xlsx",
+        "sentix": "https://www.sentix.de/en/economic-index",
+        "BIS · 英格兰银行": "https://data.bis.org/topics/CBPOL",
+        "英国国家统计局": "https://www.ons.gov.uk/",
+    }
+)
+add(
+    "US_retail",
+    5,
+    "零售销售环比",
+    "FRED · Census RSAFS",
+    "零售和餐饮服务销售额，季调名义值，与上月比较。",
+)
+add(
+    "US_control",
+    5,
+    "零售销售环比 · 控制组",
+    "美国普查局 · FRED",
+    "季调零售额（RSXFS，已扣除餐饮）减汽车及零件（RSMVPD）、加油站（RSGASS）和建材园艺（RSBMGESD），再算环比。",
+)
+add(
+    "US_sentiment",
+    5,
+    "密歇根大学消费者信心",
+    "密歇根大学",
+    "消费者调查总指数，1966 年一季度为 100。",
+    unit="点",
+)
+for years in (1, 5):
+    add(
+        f"US_inflation{years}y",
+        1,
+        f"密歇根大学 {years}Y 通胀预期",
+        "密歇根大学",
+        f"消费者调查，未来 {years} 年预期年通胀率中位数。",
+    )
+add(
+    "US_mortgage",
+    5,
+    "30 年期固定房贷利率",
+    "FRED · Freddie Mac MORTGAGE30US",
+    "美国 30 年期固定利率抵押贷款周均利率。",
+    "W",
+    digits=2,
+)
+add(
+    "US_starts",
+    5,
+    "新屋开工",
+    "FRED · Census HOUST",
+    "私人住宅新开工套数，季调折年。",
+    unit="万套",
+)
+add(
+    "US_claims",
+    2,
+    "初请失业金人数",
+    "FRED · DOL ICSA",
+    "季调初请失业保险人数，按周末日期记录。",
+    "W",
+    "万人",
+    2,
+)
+add(
+    "US_openings",
+    2,
+    "JOLTS 职位空缺",
+    "FRED · BLS JTSJOL",
+    "全行业季调职位空缺数，月末最后一个工作日。",
+    unit="万个",
+)
+add(
+    "US_quits",
+    2,
+    "JOLTS 离职率",
+    "FRED · BLS JTSQUR",
+    "全行业主动离职人数占就业人数比率，季调。",
+)
+add(
+    "US_sahm",
+    2,
+    "萨姆规则 · 实时值",
+    "FRED · Sahm SAHMREALTIME",
+    "Sahm Rule，失业率三个月均值与过去十二个月三个月均值最低值之差。0.50 个百分点为预警阈值。",
+    unit="百分点",
+    digits=2,
+)
+add(
+    "US_3m",
+    4,
+    "3 个月期美债收益率",
+    "FRED · Treasury DGS3MO",
+    "固定期限 3 个月美债市场收益率。",
+    "D",
+    digits=2,
+)
+add(
+    "US_hy",
+    6,
+    "高收益债信用利差 · HY OAS",
+    "FRED · ICE BAMLH0A0HYM2",
+    "ICE BofA 美国高收益债指数期权调整利差，原值为百分点。",
+    "D",
+    "bp",
+    0,
+)
+for code, name, source, freq in [
+    ("US_fed", "美联储资产负债表总资产", "FRED · Fed WALCL", "W"),
+    ("US_tga", "财政部一般账户 · TGA", "FRED · Fed WDTGAL", "W"),
+    ("US_rrp", "隔夜逆回购 · ON RRP", "FRED · NY Fed RRPONTSYD", "D"),
+]:
+    add(
+        code,
+        6,
+        name,
+        source,
+        "美联储 H.4.1 周三余额。" if freq == "W" else "纽约联储隔夜逆回购每日成交额。",
+        freq,
+        "十亿美元",
+        3,
+    )
+
+for country, name in [
+    ("de", "德国"),
+    ("fr", "法国"),
+    ("it", "意大利"),
+    ("es", "西班牙"),
+]:
+    add(
+        f"EA_{country}_hicp",
+        1,
+        name + " HICP 同比",
+        "ECB",
+        name + "调和消费者物价指数同比，未季调。",
+    )
+    if country in ("fr", "es"):
+        add(
+            "EA_" + country,
+            4,
+            name + " 10 年期国债收益率",
+            "ECB",
+            "ECB 长期利率收敛指标，约 10 年，月均值。",
+            "M",
+            digits=3,
+        )
+add(
+    "EA_de_mfg",
+    0,
+    "德国制造业产出同比",
+    "Eurostat",
+    "制造业生产量指数（NACE C），经日历调整。",
+)
+add(
+    "EA_de_exports",
+    7,
+    "德国实际出口同比",
+    "Eurostat",
+    "货物和服务出口，链式量，经季节和日历调整。",
+    "Q",
+)
+add(
+    "EA_fr_balance",
+    7,
+    "法国政府财政收支占 GDP 比例",
+    "Eurostat",
+    "一般政府净借出（盈余为正）或净借入（赤字为负）占 GDP 比例。",
+    "A",
+)
+add(
+    "EA_ifo",
+    0,
+    "德国 Ifo 商业景气指数",
+    "ifo 经济研究所",
+    "德国整体商业景气，季调，2015 年为 100。",
+    unit="点",
+)
+add(
+    "EA_zew",
+    0,
+    "德国 ZEW 经济景气指数",
+    "ZEW",
+    "德国经济预期，乐观和悲观受访者占比之差。",
+    unit="点",
+)
+add(
+    "EA_sentix",
+    0,
+    "Sentix 投资者信心",
+    "sentix",
+    "欧元区经济总指数，综合现况和预期。公开页仅提供当月数值，按月刷新积累历史。",
+    unit="点",
+)
+add(
+    "GB_rate",
+    3,
+    "英国央行基准利率",
+    "BIS · 英格兰银行",
+    "BoE Bank Rate，按 BIS 日度序列记录。",
+    "D",
+    digits=2,
+)
+add(
+    "GB_core",
+    1,
+    "英国核心 CPI 同比",
+    "英国国家统计局",
+    "不含能源、食品、酒精和烟草，ONS DKO8。",
+)
+add(
+    "GB_services",
+    1,
+    "英国服务通胀同比",
+    "英国国家统计局",
+    "CPI 服务项目同比，ONS D7NN。",
+)
+add(
+    "GB_unemp",
+    2,
+    "英国 ILO 失业率",
+    "英国国家统计局",
+    "16 岁及以上，季调，三个月滚动值按中间月份标记，ONS MGSX。",
+)
+
+china_metrics.register(add, SOURCES)
+japan_metrics.register(add, SOURCES)
+markets.register(add, SOURCES)
+
+SPREADS = {
+    "US_spread": ("US_10y", "US_2y", "美债 10Y − 2Y 利差"),
+    "US_spread3m": ("US_10y", "US_3m", "美债 10Y − 3M 利差"),
+    "EA_spread": ("EA_it", "EA_10y", "意德 10Y 利差 · BTP–Bund"),
+    "EA_fr_spread": ("EA_fr", "EA_10y", "法德 10Y 利差"),
+    "GL_cn_us": ("CN_10y", "US_10y", "中美 10Y 国债利差"),
+    "GL_us_jp": ("US_10y", "JP_10y", "美日 10Y 国债利差"),
+}
+DERIVED = {}
+for k, (a, b, name) in SPREADS.items():
     add(
         k,
         4,
-        "美债 10Y − 2Y 利差" if k == "US_spread" else "意德 10Y 利差",
+        name,
         "本地计算",
         METRICS[a]["name"] + " − " + METRICS[b]["name"] + "，仅取共同观测期。",
         METRICS[a]["freq"],
         "bp",
-        1 if k == "EA_spread" else 0,
+        max(METRICS[a]["digits"], METRICS[b]["digits"]) - 2,
         "derived",
     )
+    DERIVED[k] = ((a, b), lambda x, y: (x - y) * 100)
+
+add(
+    "US_liquidity",
+    6,
+    "美元净流动性",
+    "本地计算",
+    "Net Liquidity = 美联储总资产 − 财政部一般账户（TGA）− 隔夜逆回购（ON RRP）。统一为十亿美元，仅取三者均有记录的周三。",
+    "W",
+    "十亿美元",
+    3,
+    "derived",
+)
+DERIVED["US_liquidity"] = (
+    ("US_fed", "US_tga", "US_rrp"),
+    lambda fed, tga, rrp: fed - tga - rrp,
+)
+add(
+    "CN_m1_m2",
+    6,
+    "M1 − M2 剪刀差",
+    "本地计算",
+    "同月 M1 同比增速减 M2 同比增速。2025 年 1 月起 M1 启用新口径，跨期比较需谨慎。",
+    "M",
+    "百分点",
+    1,
+    "derived",
+)
+DERIVED["CN_m1_m2"] = (("CN_m1", "CN_m2"), lambda m1, m2: m1 - m2)
+add(
+    "GL_copper_gold",
+    8,
+    "铜金比",
+    "本地计算",
+    "Copper/Gold Ratio，同月铜价（美元/吨）除以黄金价格（美元/金衡盎司）。",
+    "M",
+    "盎司/吨",
+    3,
+    "derived",
+)
+DERIVED["GL_copper_gold"] = (
+    ("GL_copper", "GL_gold"),
+    lambda copper, gold: copper / gold if gold > 0 else None,
+)

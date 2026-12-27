@@ -1,4 +1,8 @@
 import { useState } from "react";
+import Home from "kubai-icons-react/duotone/icons/home";
+import Wallet from "kubai-icons-react/duotone/icons/wallet";
+import Globe from "kubai-icons-react/duotone/icons/globe";
+import ChartLine from "kubai-icons-react/duotone/icons/chart-line";
 import Activity from "kubai-icons-react/duotone/icons/activity";
 import ArrowUpRight from "kubai-icons-react/line/icons/arrow-up-right";
 import ChartArea from "kubai-icons-react/duotone/icons/chart-area";
@@ -12,6 +16,7 @@ import { Spark } from "./chart";
 import { Compare } from "./Compare";
 import {
   countries,
+  coreRegions,
   fmt,
   last,
   period,
@@ -30,6 +35,10 @@ const icons = [
   Users,
   Landmark,
   ChartArea,
+  Home,
+  Wallet,
+  Globe,
+  ChartLine,
 ];
 const mainIds: Record<string, string[]> = {
   US: ["US_gdp", "US_pce", "US_unemp", "US_rate", "US_10y"],
@@ -37,6 +46,35 @@ const mainIds: Record<string, string[]> = {
   JP: ["JP_gdp", "JP_core", "JP_unemp", "JP_rate", "JP_10y"],
   CN: ["CN_gdp", "CN_cpi", "CN_unemp", "CN_rate", "CN_10y"],
 };
+const marketGroups = [
+  {
+    name: "外汇与黄金",
+    ids: [
+      "GL_dxy",
+      "GL_usdjpy",
+      "GL_eurusd",
+      "GL_usdcnh",
+      "GL_cnh_close",
+      "GL_gold_spot",
+    ],
+  },
+  {
+    name: "能源、金属与运价",
+    ids: [
+      "GL_brent",
+      "GL_wti",
+      "EA_ttf",
+      "GL_copper",
+      "GL_gold",
+      "GL_copper_gold",
+      "GL_bdi",
+    ],
+  },
+  {
+    name: "波动率与股指",
+    ids: ["GL_vix", "GL_move", "GL_sp500", "GL_nikkei", "GL_sx5e", "GL_csi300"],
+  },
+];
 type Open = (m: Metric) => void;
 
 function Rates({ ms, open, go }: { ms: Metrics; open: Open; go: () => void }) {
@@ -49,7 +87,7 @@ function Rates({ ms, open, go }: { ms: Metrics; open: Open; go: () => void }) {
         </button>
       </div>
       <div className="rate-list">
-        {regions.map((r) => {
+        {coreRegions.map((r) => {
           const m = ms[r + "_rate"];
           return (
             <button
@@ -62,6 +100,11 @@ function Rates({ ms, open, go }: { ms: Metrics; open: Open; go: () => void }) {
               <span>
                 <b>{countries[r].name}</b>
                 <small>{countries[r].rate}</small>
+                {(m.error || m.freshness?.stale) && (
+                  <small className="warn">
+                    {status(m)} · {period(last(m)?.[0])}
+                  </small>
+                )}
               </span>
               <Spark m={m} />
               <strong>
@@ -94,6 +137,9 @@ function MetricCell({ m, open }: { m: Metric; open: Open }) {
             />
           )}
           {v ? period(v[0]) + (v[2] ? " · 手动" : "") : status(m)}
+          {v && (m.error || m.freshness?.stale) && (
+            <span className="warn">{status(m)}</span>
+          )}
           {prev && <span className="previous">前值 {fmt(m, prev[1])}</span>}
         </small>
       </span>
@@ -125,6 +171,23 @@ export function Overview({
   const items = Object.values(ms).filter((m) =>
     q.trim() ? matches(m, q) : m.group === tab - 1,
   );
+  const core = tab === 0 && !q.trim();
+  const byMarket = !q.trim() && snap.groups[tab - 1] === "市场与风险";
+  const sections = byMarket
+    ? marketGroups.map((g) => ({
+        name: g.name,
+        region: "",
+        list: g.ids.map((id) => ms[id]),
+      }))
+    : (core ? coreRegions : regions)
+        .map((r) => ({
+          name: countries[r].name,
+          region: r,
+          list: core
+            ? mainIds[r].map((key) => ms[key])
+            : items.filter((m) => m.region === r),
+        }))
+        .filter((section) => section.list.length);
   return (
     <>
       <div className="top">
@@ -153,36 +216,44 @@ export function Overview({
           </div>
           <SearchBox q={q} set={setQ} />
           <span className="sr-only" role="status">
-            {q.trim() && `匹配 ${items.length} 项指标`}
+            {q.trim()
+              ? `匹配 ${items.length} 项指标`
+              : core
+                ? "核心指标"
+                : `${snap.groups[tab - 1]}，共 ${items.length} 项`}
           </span>
         </div>
-        <div className="matrix-grid" data-core={tab === 0 && !q.trim()}>
-          {regions.map((r) => {
-            const list =
-              tab || q.trim()
-                ? items.filter((m) => m.region === r)
-                : mainIds[r].map((key) => ms[key]);
+        {!sections.length && <p className="empty">没有匹配的指标</p>}
+        <div
+          className="matrix-grid"
+          data-core={core}
+          data-count={sections.length}
+        >
+          {sections.map(({ name, region: r, list }) => {
             return (
-              <section className="panel country-panel" key={r}>
+              <section className="panel country-panel" key={name}>
                 <h2>
-                  <button className="country" onClick={() => showRegion(r)}>
-                    <Flag r={r} />
-                    {countries[r].name}
-                    <span>{r}</span>
-                    <span className="sr-only">数据管理</span>
-                    <ChevronRight size={16} trigger="none" />
-                  </button>
+                  {r ? (
+                    <button className="country" onClick={() => showRegion(r)}>
+                      <Flag r={r} />
+                      {name}
+                      <span>{r}</span>
+                      <span className="sr-only">数据管理</span>
+                      <ChevronRight size={16} trigger="none" />
+                    </button>
+                  ) : (
+                    <span className="country">{name}</span>
+                  )}
                 </h2>
                 {list.map((m) => (
                   <MetricCell key={m.id} m={m} open={open} />
                 ))}
-                {!list.length && <p className="empty">无匹配指标</p>}
               </section>
             );
           })}
         </div>
         <p className="note">
-          小图显示近五年走势。变动与上次观测值相比，利率用基点（bp），其他百分比用百分点。
+          小图显示近五年内的可用数据。变动与上次观测值相比，利率用基点（bp），其他百分比用百分点。
         </p>
       </section>
     </>
